@@ -969,8 +969,9 @@ export async function POST(request: NextRequest) {
           );
         }
       }
-      if (volumeLocked(volume.status)) {
-        return jsonError("Volume já impresso ou bipado não pode ser excluído.", 400);
+      // Impresso pode ser excluído (etiqueta física é descartada); bipado não.
+      if (volume.status === "scanned") {
+        return jsonError("Volume já bipado não pode ser excluído.", 400);
       }
       const { error: delErr } = await gate.admin
         .from("packaging_volumes")
@@ -980,7 +981,38 @@ export async function POST(request: NextRequest) {
       if (delErr) {
         return jsonError(mapVolumeError(delErr.message) ?? delErr.message, 500);
       }
-      return NextResponse.json({ success: true });
+
+      // Renumera os volumes seguintes do pedido para não deixar buraco
+      // (ex.: excluir o Volume 1 de 2 → o antigo Volume 2 vira Volume 1).
+      // Volume já impresso que muda de número volta para "generated"
+      // e precisa ser reimpresso.
+      const deletedSeq = Number(volume.sequence) || 0;
+      const { data: after } = await gate.admin
+        .from("packaging_volumes")
+        .select("id, sequence, status")
+        .eq("order_id", volume.order_id)
+        .eq("company_id", companyId)
+        .gt("sequence", deletedSeq)
+        .order("sequence", { ascending: true });
+      const needsReprint: number[] = [];
+      for (const v of after ?? []) {
+        const newSeq = (Number(v.sequence) || 0) - 1;
+        const patch: Record<string, unknown> = {
+          sequence: newSeq,
+          updated_at: new Date().toISOString(),
+        };
+        if (v.status === "printed") {
+          patch.status = "generated";
+          needsReprint.push(newSeq);
+        }
+        await gate.admin
+          .from("packaging_volumes")
+          .update(patch)
+          .eq("id", v.id)
+          .eq("company_id", companyId);
+      }
+
+      return NextResponse.json({ success: true, needsReprint });
     }
 
     if (action === "print") {
