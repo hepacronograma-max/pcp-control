@@ -90,6 +90,7 @@ async function postVolume(body: Record<string, unknown>) {
     volumes?: PackagingVolume[];
     volume?: PackagingVolume;
     leftover?: number;
+    needsReprint?: number[];
   };
   if (!res.ok) {
     return { ok: false as const, error: json.error || `Erro (${res.status})` };
@@ -404,9 +405,13 @@ export function GerarEmbalagemModal({ item, companyId, open, onClose }: Props) {
 
   async function handleDelete(volume: PackagingVolume) {
     if (!companyId) return;
+    const aviso =
+      volume.status === "printed"
+        ? "\n\nEsta etiqueta JÁ FOI IMPRESSA: jogue fora a etiqueta física dela."
+        : "";
     if (
       !window.confirm(
-        `Excluir ${sequenceLabel(volume.sequence)}? As peças voltam ao saldo do item.`
+        `Excluir ${sequenceLabel(volume.sequence)}? As peças voltam ao saldo do item.${aviso}`
       )
     ) {
       return;
@@ -420,7 +425,17 @@ export function GerarEmbalagemModal({ item, companyId, open, onClose }: Props) {
       toast.error(r.error);
       return;
     }
-    toast.success("Volume excluído. Peças devolvidas ao saldo do item.");
+    if (editing?.volumeId === volume.id) setEditing(null);
+    const reprint = Array.isArray(r.needsReprint) ? r.needsReprint : [];
+    if (reprint.length > 0) {
+      toast.success(
+        `Volume excluído. Os volumes foram renumerados — reimprima: ${reprint
+          .map((n) => sequenceLabel(n))
+          .join(", ")}.`
+      );
+    } else {
+      toast.success("Volume excluído. Peças devolvidas ao saldo do item.");
+    }
     await load();
   }
 
@@ -929,15 +944,14 @@ export function GerarEmbalagemModal({ item, companyId, open, onClose }: Props) {
                                     Imprimir
                                   </button>
                                 ) : null}
-                                {!locked ? (
-                                  <button
-                                    type="button"
-                                    className="text-red-600 hover:underline"
-                                    onClick={() => void handleDelete(v)}
-                                  >
-                                    Excluir
-                                  </button>
-                                ) : null}
+                                <button
+                                  type="button"
+                                  className="text-red-600 hover:underline"
+                                  disabled={saving}
+                                  onClick={() => void handleDelete(v)}
+                                >
+                                  Excluir
+                                </button>
                               </div>
                             )}
                           </td>
