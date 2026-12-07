@@ -210,10 +210,8 @@ export default function UsersSettingsPage() {
     setEditUserId(user.id);
     setFormName(user.full_name);
     setFormEmail(user.email);
-    // Carregar senha atual do localStorage
-    const localUsers = getLocalUsers();
-    const lu = localUsers.find((u) => u.id === user.id);
-    setFormPassword(lu?.password ?? "");
+    // Senha não é mais guardada no navegador; campo começa vazio.
+    setFormPassword("");
     setFormRole(parseStaffPosition(user.role));
     setFormExtraRoles(parseExtraRoles(user.extra_roles, user.role));
     setFormLineIds(user.lines.map((l) => l.id));

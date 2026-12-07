@@ -5,9 +5,15 @@ export const LOCAL_USERS_KEY = "pcp-local-users";
 
 type StaffLocalRole = StaffPosition;
 
+/**
+ * Usuários do modo demo (só desenvolvimento, no navegador).
+ * Senhas NÃO são mais guardadas aqui: o login do modo demo usa apenas
+ * PCP_LOCAL_DEV_EMAIL / PCP_LOCAL_DEV_PASSWORD do servidor.
+ */
 export interface LocalUser extends Omit<Profile, "id"> {
   id: string;
-  password: string;
+  /** Legado: versões antigas gravavam a senha em texto. Apagada ao ler. */
+  password?: string;
   line_ids: string[];
 }
 
@@ -15,7 +21,14 @@ export function getLocalUsers(): LocalUser[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(LOCAL_USERS_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const users: LocalUser[] = raw ? JSON.parse(raw) : [];
+    // Limpa senhas antigas gravadas em texto no navegador.
+    if (users.some((u) => "password" in u)) {
+      const cleaned = users.map(({ password: _, ...u }) => u as LocalUser);
+      window.localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(cleaned));
+      return cleaned;
+    }
+    return users;
   } catch {
     return [];
   }
@@ -55,26 +68,11 @@ export function getAssignableLocalProfiles(companyId: string): Profile[] {
   return [];
 }
 
-export function findLocalUserByEmail(
-  email: string,
-  password: string
-): Profile | null {
-  const users = getLocalUsers();
-  const user = users.find(
-    (u) =>
-      u.email.toLowerCase() === email.toLowerCase() &&
-      u.password === password &&
-      u.is_active
-  );
-  if (!user) return null;
-  const { password: _, line_ids: __, ...profile } = user;
-  return profile;
-}
-
 export function createLocalUser(data: {
   fullName: string;
   email: string;
-  password: string;
+  /** Ignorada: senha não é mais guardada no navegador. */
+  password?: string;
   role: StaffLocalRole;
   extraRoles?: string[];
   companyId: string;
@@ -88,7 +86,6 @@ export function createLocalUser(data: {
     company_id: data.companyId,
     full_name: data.fullName.trim(),
     email: data.email.trim(),
-    password: data.password,
     role: data.role,
     extra_roles: parseExtraRoles(data.extraRoles, data.role) as UserRole[],
     is_active: true,
@@ -127,7 +124,6 @@ export function updateLocalUser(
   if (idx < 0) return false;
   if (data.fullName !== undefined) users[idx].full_name = data.fullName.trim();
   if (data.email !== undefined) users[idx].email = data.email.trim();
-  if (data.password !== undefined && data.password.length > 0) users[idx].password = data.password;
   if (data.role !== undefined) users[idx].role = data.role;
   if (data.extraRoles !== undefined) {
     users[idx].extra_roles = parseExtraRoles(
