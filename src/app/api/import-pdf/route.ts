@@ -36,9 +36,6 @@ import {
   type ManualImportKind,
 } from "@/lib/pdf/apply-manual-import";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasRequestLocalAuthCookie } from "@/lib/server-local-auth";
-import { resolvePrimaryCompanyId } from "@/lib/supabase/resolve-primary-company";
 import { toDateOnly, toQuantity } from "@/lib/utils/supabase-data";
 import { ensureDeliveryColumns } from "@/lib/db/ensure-delivery-columns";
 import { orderNumberFromPdfFileName } from "@/lib/utils/order-number-filename";
@@ -524,49 +521,7 @@ export async function POST(request: NextRequest) {
     const hasSupabase =
       supabaseUrl?.startsWith("http://") || supabaseUrl?.startsWith("https://");
 
-    const hasLocalAuth = hasRequestLocalAuthCookie(request);
-    let companyIdFromForm = (formData.get("company_id") as string)?.trim();
-    if (companyIdFromForm === "local-company") companyIdFromForm = "";
 
-    if (hasLocalAuth && hasSupabase) {
-      try {
-        const supabase = createSupabaseAdminClient();
-        let companyId = companyIdFromForm;
-        if (!companyId) {
-          /** Mesma regra do /api/company-data e /api/effective-company — evita importar em empresa “aleatória”. */
-          companyId = (await resolvePrimaryCompanyId(supabase)) ?? "";
-        }
-        if (!companyId) {
-          const { data: firstCompany } = await supabase
-            .from("companies")
-            .select("id")
-            .limit(1)
-            .maybeSingle();
-          companyId = firstCompany?.id ?? "";
-        }
-        if (!companyId) {
-          return NextResponse.json({
-            success: false,
-            error: "Nenhuma empresa cadastrada no banco. Importe o backup ou crie uma empresa primeiro.",
-          }, { status: 400 });
-        }
-        return persistImportedOrder(
-          supabase,
-          companyId,
-          extracted,
-          uiKind,
-          buffer,
-          file.name,
-          ordersPath
-        );
-      } catch (err) {
-        console.error("Erro na importação (local auth):", err);
-        return NextResponse.json(
-          { success: false, error: "Erro ao conectar com o banco de dados." },
-          { status: 500 }
-        );
-      }
-    }
 
     // Tentar salvar no Supabase se usuário autenticado (Supabase Auth)
     if (hasSupabase) {

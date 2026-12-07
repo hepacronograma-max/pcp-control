@@ -32,8 +32,6 @@ import {
   exportOrdemProducaoPdf,
   exportOrdemProducaoXlsx,
 } from "@/lib/export/ordem-producao";
-import { fetchLineDataRequest } from "@/lib/api/fetch-line-data";
-import { shouldUseLocalServiceApi } from "@/lib/local-service-api";
 import {
   LIVE_PAGE_POLL_MS,
   usePollWhenVisible,
@@ -136,7 +134,6 @@ export default function LinePage() {
   );
   const pendingNotesRef = useRef<Record<string, string>>({});
 
-  const useApi = shouldUseLocalServiceApi(profile);
 
   useEffect(() => {
     if (!profile || !lineId) return;
@@ -203,36 +200,6 @@ export default function LinePage() {
           return;
         }
 
-        if (useApi) {
-          try {
-            const jsonUnknown = await fetchLineDataRequest(
-              {
-                lineId,
-                tab,
-              },
-              { timeoutMs: 55_000 }
-            );
-            if (cancelled) return;
-            const json = jsonUnknown as Record<string, unknown>;
-            const loadedLine = (json.line as ProductionLine) ?? null;
-            setLine(loadedLine);
-            setItems((json.items as LineItemWithOrder[]) ?? []);
-            setAllLines((json.allLines as ProductionLine[]) ?? []);
-          } catch (err) {
-            if (!cancelled && !silent) {
-              const m =
-                err instanceof Error
-                  ? err.message
-                  : "Falha ao carregar dados da linha.";
-              console.error("[linha] line-data:", m);
-              toast.error(m);
-              setLine(null);
-              setItems([]);
-              setAllLines([]);
-            }
-          }
-          return;
-        }
 
         if (!supabase) {
           setLine(null);
@@ -334,7 +301,6 @@ export default function LinePage() {
     supabase,
     router,
     refreshKey,
-    useApi,
   ]);
 
   async function handleChangeDate(
@@ -380,27 +346,7 @@ export default function LinePage() {
     if (profile?.id && field === "production_end" && value) {
       payload.completed_by = profile.id;
     }
-    if (useApi) {
-      const res = await fetch("/api/order-items/update", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(payload),
-      });
-      let errMsg = "";
-      try {
-        const j = (await res.json()) as { success?: boolean; error?: string };
-        if (!res.ok || j.success === false) {
-          errMsg = j.error || `Erro ao salvar (${res.status})`;
-        }
-      } catch {
-        if (!res.ok) errMsg = `Erro ao salvar (${res.status})`;
-      }
-      if (errMsg) {
-        toast.error(errMsg);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       const { error } = await supabase
         .from("order_items")
         .update({
@@ -442,18 +388,7 @@ export default function LinePage() {
     const rawAtSave = pendingNotesRef.current[itemId];
     if (rawAtSave === undefined) return;
     const notesVal = rawAtSave.trim().slice(0, 2000);
-    if (useApi) {
-      const res = await fetch("/api/order-items/update", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ action: "notes", itemId, notes: notesVal }),
-      });
-      if (!res.ok) {
-        toast.error("Não foi possível salvar as observações.");
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       const { error } = await supabase
         .from("order_items")
         .update({ notes: notesVal })
@@ -484,32 +419,7 @@ export default function LinePage() {
       const fillStart = !targetItem.production_start ? todayStr : undefined;
       const fillEnd = !targetItem.production_end ? todayStr : undefined;
 
-      const payload = {
-        action: "complete",
-        itemId,
-        completed_by: profile.id,
-        production_start: fillStart ?? targetItem.production_start,
-        production_end: fillEnd ?? targetItem.production_end,
-      };
-      if (useApi) {
-        const res = await fetch("/api/order-items/update", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) {
-          let msg = "";
-          try {
-            const j = (await res.json()) as { error?: string };
-            msg = j.error ?? "";
-          } catch {
-            // ignore
-          }
-          toast.error(msg || "Não foi possível finalizar o item.");
-          return;
-        }
-      } else if (supabase) {
+      if (supabase) {
         const updateData: Record<string, unknown> = {
           status: "completed",
           completed_at: nowIso,
@@ -619,25 +529,7 @@ export default function LinePage() {
     const targetItem = items.find((i) => i.id === itemId);
     if (!targetItem || targetItem.status !== "completed") return;
 
-    if (useApi) {
-      const res = await fetch("/api/order-items/update", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ action: "uncomplete", itemId }),
-      });
-      let msg = "";
-      try {
-        const j = (await res.json()) as { error?: string };
-        msg = j.error ?? "";
-      } catch {
-        // ignore
-      }
-      if (!res.ok) {
-        toast.error(msg || "Não foi possível reabrir o item.");
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       const nextStatus = itemStatusAfterReopenCompleted(targetItem);
       let patch: Record<string, unknown> = {
         status: nextStatus,
@@ -746,7 +638,7 @@ export default function LinePage() {
     );
   }
 
-  if (!supabase && !useApi) {
+  if (!supabase) {
     return (
       <div className="text-sm text-amber-700">
         Supabase não configurado. Configure NEXT_PUBLIC_SUPABASE_URL e

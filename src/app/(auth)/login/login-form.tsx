@@ -4,30 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { allowLocalAuthClient } from "@/lib/allow-local-auth";
-
-function setLocalProfile(user: {
-  id: string;
-  company_id: string;
-  full_name: string;
-  email: string;
-  role: string;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-}) {
-  const profile = {
-    id: user.id,
-    company_id: user.company_id,
-    full_name: user.full_name,
-    email: user.email,
-    role: user.role,
-    is_active: user.is_active,
-    created_at: user.created_at,
-    updated_at: user.updated_at,
-  };
-  window.localStorage.setItem("pcp-local-profile", JSON.stringify(profile));
-}
 
 export function LoginForm() {
   const router = useRouter();
@@ -38,10 +14,16 @@ export function LoginForm() {
       : ""
   );
   const [loading, setLoading] = useState(false);
-  const [showLocalHint, setShowLocalHint] = useState(false);
 
   useEffect(() => {
-    setShowLocalHint(allowLocalAuthClient());
+    // Limpa dados do antigo modo demo que ficavam guardados no navegador.
+    try {
+      for (const key of Object.keys(window.localStorage)) {
+        if (key.startsWith("pcp-local-")) window.localStorage.removeItem(key);
+      }
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -59,39 +41,9 @@ export function LoginForm() {
     setErrorMsg("");
 
     try {
-      const localOk = allowLocalAuthClient();
-
-      if (localOk) {
-        const devRes = await fetch("/api/auth/local-login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
-          credentials: "include",
-          redirect: "manual",
-        });
-        if (devRes.status === 0 || devRes.status === 302 || devRes.ok) {
-          setLocalProfile({
-            id: "local-admin",
-            company_id: "local-company",
-            full_name: "Administrador Local",
-            email,
-            role: "manager",
-            is_active: true,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          });
-          window.location.href = "/dashboard";
-          return;
-        }
-      }
-
       const supabase = createClient();
       if (!supabase) {
-        setErrorMsg(
-          localOk
-            ? "Supabase não configurado. Defina PCP_LOCAL_DEV_EMAIL e PCP_LOCAL_DEV_PASSWORD no .env.local."
-            : "Supabase não configurado. Configure as variáveis de ambiente."
-        );
+        setErrorMsg("Supabase não configurado. Configure as variáveis de ambiente.");
         setLoading(false);
         return;
       }
@@ -172,14 +124,6 @@ export function LoginForm() {
         {loading ? "Entrando…" : "Entrar"}
       </button>
       <p className="mt-3 text-xs text-slate-500 text-center">
-        {showLocalHint ? (
-          <>
-            <strong>Desenvolvimento (localhost):</strong> use credenciais em{" "}
-            <code className="text-[10px]">PCP_LOCAL_DEV_*</code> no
-            .env.local.
-            <br />
-          </>
-        ) : null}
         <span className="text-slate-400">
           Use o e-mail e a senha cadastrados em Configurações → Usuários.
         </span>

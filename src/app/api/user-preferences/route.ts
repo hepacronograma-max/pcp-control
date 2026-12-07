@@ -1,13 +1,8 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasRequestLocalAuthCookie } from "@/lib/server-local-auth";
 import { NextRequest, NextResponse } from "next/server";
 
 async function resolveUserId(request: NextRequest): Promise<string | null> {
-  const hasLocalAuth = hasRequestLocalAuthCookie(request);
-  if (hasLocalAuth) {
-    return "local-admin";
-  }
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },

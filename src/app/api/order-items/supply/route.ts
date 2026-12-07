@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { productionLineIsAlmoxarifado } from "@/lib/supabase/sync-almoxarifado-on-program";
 
 interface OrderItemCompanyRow {
@@ -24,8 +23,6 @@ interface ProductionLineBrief {
  */
 export async function POST(request: NextRequest) {
   try {
-    const hasLocalAuth = await hasServerLocalAuthCookie();
-
     let body: {
       item_id?: string;
       company_id?: string;
@@ -55,67 +52,34 @@ export async function POST(request: NextRequest) {
     /** Empresa já validada pelo perfil/sessão; item deve pertencer à mesma empresa. */
     let expectedCompanyId: string = bodyCompany;
 
-    if (!hasLocalAuth) {
-      const authClient = await createServerSupabaseClient();
-      const {
-        data: { user },
-      } = await authClient.auth.getUser();
-      if (!user) {
+    const authClient = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await authClient.auth.getUser();
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: "Não autenticado." },
+        { status: 401 }
+      );
+    }
+    actorId = user.id;
+    const { data: prof } = await authClient
+      .from("profiles")
+      .select("company_id, role")
+      .eq("id", user.id)
+      .maybeSingle();
+    const pc = prof?.company_id ?? null;
+    const role = prof?.role ?? "";
+    if (role !== "super_admin") {
+      if (!pc || pc !== bodyCompany) {
         return NextResponse.json(
-          { success: false, error: "Não autenticado." },
-          { status: 401 }
-        );
-      }
-      actorId = user.id;
-      const { data: prof } = await authClient
-        .from("profiles")
-        .select("company_id, role")
-        .eq("id", user.id)
-        .maybeSingle();
-      const pc = prof?.company_id ?? null;
-      const role = prof?.role ?? "";
-      if (role !== "super_admin") {
-        if (!pc || pc !== bodyCompany) {
-          return NextResponse.json(
-            { success: false, error: "Sem permissão para esta empresa." },
-            { status: 403 }
-          );
-        }
-        expectedCompanyId = pc;
-      } else {
-        expectedCompanyId = bodyCompany;
-      }
-    } else {
-      const sb = typeof body.supplied_by === "string" ? body.supplied_by.trim() : "";
-      if (!sb) {
-        return NextResponse.json(
-          {
-            success: false,
-            error:
-              "Modo local: envie supplied_by (uuid do usuário que está marcando).",
-          },
-          { status: 400 }
-        );
-      }
-      actorId = sb;
-      const { data: actorProfile } = await admin
-        .from("profiles")
-        .select("company_id, role")
-        .eq("id", actorId)
-        .maybeSingle();
-      const acl = actorProfile?.company_id ?? null;
-      if (
-        actorProfile?.role !== "super_admin" &&
-        (!acl || acl !== bodyCompany)
-      ) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "usuário não pertence à empresa informada.",
-          },
+          { success: false, error: "Sem permissão para esta empresa." },
           { status: 403 }
         );
       }
+      expectedCompanyId = pc;
+    } else {
+      expectedCompanyId = bodyCompany;
     }
 
     const { data: itemRowRaw, error: fetchErr } = await admin

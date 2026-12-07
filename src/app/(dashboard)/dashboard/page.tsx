@@ -13,53 +13,6 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Verificar admin local
-    const hasLocalAuth = document.cookie.includes("pcp-local-auth=1");
-    if (hasLocalAuth) {
-      let cid: string | null = null;
-      let localRole: string | null = null;
-
-      const localProfile = localStorage.getItem("pcp-local-profile");
-      if (localProfile) {
-        try {
-          const parsed = JSON.parse(localProfile) as {
-            company_id?: string;
-            role?: string;
-            extra_roles?: string[];
-          };
-          cid = parsed.company_id || null;
-          localRole = parsed.role ?? null;
-          setExtraRoles(parseExtraRoles(parsed.extra_roles, localRole));
-        } catch {
-          /* ignore */
-        }
-      }
-
-      const isUuid =
-        cid &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-          cid
-        );
-      if (!isUuid) {
-        fetch("/api/effective-company", { credentials: "include" })
-          .then((r) => r.json())
-          .then((data: { companyId?: string | null }) => {
-            setCompanyId(data.companyId || null);
-            setRole(localRole ?? "manager");
-            setLoading(false);
-          })
-          .catch(() => {
-            setRole(localRole ?? "manager");
-            setLoading(false);
-          });
-        return;
-      }
-
-      setCompanyId(cid);
-      setRole(localRole ?? "manager");
-      setLoading(false);
-      return;
-    }
 
     fetch("/api/me", { credentials: "include" })
       .then((r) => {

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/lib/hooks/use-user";
 import { useEffectiveCompanyId } from "@/lib/hooks/use-effective-company";
-import { shouldUseLocalServiceApi } from "@/lib/local-service-api";
 import {
   LIVE_PAGE_POLL_MS,
   liveGetInit,
@@ -41,10 +40,6 @@ export default function ComercialPage() {
   const load = useCallback(async (opts?: { silent?: boolean }) => {
     if (!profile || !hasPermission(profile, "viewComercial")) return;
     const silent = Boolean(opts?.silent);
-    const useApi = shouldUseLocalServiceApi(profile);
-    if (useApi && profile.company_id === "local-company" && !effectiveLoaded) {
-      return;
-    }
     const companyId = effectiveCompanyId;
     if (!companyId) return;
     if (!silent) setFetching(true);

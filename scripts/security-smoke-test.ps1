@@ -65,7 +65,7 @@ Test-Expect "cleanup GET bloqueado" GET "/api/cleanup" @(405)
 Test-Expect "cleanup chave errada" POST "/api/cleanup?dry_run=1" @(503, 401) @{
     "x-cleanup-key" = "chave-invalida-smoke-test"
 } -Body "{}"
-Test-Expect "local-login prod" POST "/api/auth/local-login" @(403) -Body '{"email":"admin@local","password":"123456"}'
+Test-Expect "local-login removido" POST "/api/auth/local-login" @(404, 405) -Body '{"email":"admin@local","password":"123456"}'
 Test-Expect "me sem sessao" GET "/api/me" @(401)
 Test-Expect "debug-operator sem sessao" GET "/api/debug-operator" @(401, 404)
 Test-Expect "effective-company sem sessao" GET "/api/effective-company" @(307, 401)

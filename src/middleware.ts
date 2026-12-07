@@ -1,13 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { allowLocalAuth } from "@/lib/allow-local-auth";
 
 /** Páginas abertas sem login (login e recuperação de senha). */
 function isPublicAuthPath(pathname: string): boolean {
   return (
     pathname.startsWith("/login") ||
     pathname === "/login.html" ||
-    pathname === "/entrar" ||
     pathname === "/esqueci-senha" ||
     pathname === "/redefinir-senha"
   );
@@ -34,20 +32,6 @@ export async function middleware(request: NextRequest) {
   const url = rawUrl.trim();
   const anonKey = rawAnonKey.trim();
   const origin = request.nextUrl.origin;
-
-  const hasLocalAuth =
-    allowLocalAuth() && request.cookies.get("pcp-local-auth")?.value === "1";
-
-  if (!allowLocalAuth() && request.cookies.get("pcp-local-auth")?.value === "1") {
-    const res = NextResponse.redirect(`${origin}/login`);
-    res.cookies.set("pcp-local-auth", "", { path: "/", maxAge: 0 });
-    return res;
-  }
-
-  /** Login local: não espera o Auth do Supabase em cada página/API. */
-  if (hasLocalAuth) {
-    return NextResponse.next({ request });
-  }
 
   const urlPareceValida =
     url.startsWith("http://") || url.startsWith("https://");

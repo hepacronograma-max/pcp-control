@@ -18,16 +18,6 @@ import { hasPermission, normalizeUserRole } from "@/lib/utils/permissions";
 import { isUuid } from "@/lib/utils/is-uuid";
 import type { Profile } from "@/lib/types/database";
 import type { Department } from "@/lib/types/departments";
-import { ensureCompanyDepartmentsLocal } from "@/lib/tasks-local";
-import {
-  loadLocalTasksStore,
-  upsertTaskLocal,
-  deleteTaskLocal,
-  addCommentLocal,
-  emitTasksPendingChanged,
-  uuidLocal,
-  upsertSubtaskLocal,
-} from "@/lib/tasks-local";
 import {
   filterTasks,
   countMenuAttentionTasksForBoard,
@@ -41,10 +31,8 @@ import {
   type TaskComment,
   type TaskStatus,
   type TaskPriority,
-  type TaskAssigneeOption,
 } from "@/lib/types/tasks";
 import type { Subtask } from "@/lib/types/subtasks";
-import { getAssignableLocalProfiles } from "@/lib/local-users";
 import { mergeProfileIntoAssigneeOptions } from "@/lib/task-assignees-merge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,19 +41,6 @@ import { TaskComments } from "@/components/tasks/TaskComments";
 import { TaskModal, type TaskModalValues } from "@/components/tasks/TaskModal";
 import { TaskDetailModal } from "@/components/tasks/TaskDetailModal";
 import type { TaskDetailFormValues } from "@/components/tasks/TaskDetailModal";
-
-type Backend = "local" | "supabase";
-
-function useTasksBackend(
-  profile: Profile,
-  supabase: ReturnType<typeof createClient>
-): Backend {
-  return useMemo(() => {
-    if (!supabase) return "local";
-    if (!isUuid(profile.id)) return "local";
-    return "supabase";
-  }, [profile.id, supabase]);
-}
 
 function subtasksToMap(list: Subtask[]): Record<string, Subtask[]> {
   const m: Record<string, Subtask[]> = {};
@@ -116,7 +91,6 @@ export function TasksKanban({
   profile: Profile;
 }) {
   const supabase = createClient();
-  const backend = useTasksBackend(profile, supabase);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
   );
@@ -199,25 +173,7 @@ export function TasksKanban({
     if (!canView) return;
     setLoading(true);
     try {
-      if (backend === "local") {
-        ensureCompanyDepartmentsLocal(companyId);
-        const store = loadLocalTasksStore(companyId);
-        const list = store.tasks
-          .map((t) => coerceTask(t))
-          .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-        setTasks(list);
-        setSubtasksList(store.subtasks ?? []);
-        setDepartments(store.departments ?? []);
-
-        const cmap: Record<string, TaskComment[]> = {};
-        for (const t of list) {
-          cmap[t.id] = store.comments.filter((c) => c.task_id === t.id);
-        }
-        setCommentsByTask(cmap);
-        emitTasksPendingChanged(companyId, profile.id);
-        emitBadge(list, store.subtasks ?? []);
-        return;
-      }
+      if (!supabase) return;
 
       const client = supabase!;
       const [tRes, dRes] = await Promise.all([
@@ -275,7 +231,6 @@ export function TasksKanban({
       setLoading(false);
     }
   }, [
-    backend,
     canView,
     companyId,
     emitBadge,
@@ -289,38 +244,7 @@ export function TasksKanban({
 
   useEffect(() => {
     async function loadAssignees() {
-      if (backend === "local") {
-        const profs = getAssignableLocalProfiles(companyId);
-        let fromLocal: TaskAssigneeOption[] = profs.map((p) => ({
-          id: p.id,
-          full_name: (p.full_name ?? "").trim() || p.email?.trim() || "Sem nome",
-          email: p.email?.trim() || undefined,
-        }));
-        if (fromLocal.length === 0 && isUuid(companyId)) {
-          console.info(
-            "[TasksKanban] assignees: localStorage vazio, a tentar GET /api/tasks/assignees…"
-          );
-          try {
-            const r = await fetch(
-              `/api/tasks/assignees?companyId=${encodeURIComponent(companyId)}`,
-              { credentials: "include" }
-            );
-            const j = (await r.json()) as {
-              assignees?: { id: string; full_name: string; email?: string }[];
-            };
-            if (r.ok && (j.assignees?.length ?? 0) > 0) {
-              fromLocal = j.assignees ?? [];
-              console.info("[TasksKanban] assignees API (modo local fallback):", fromLocal.length);
-            } else if (!r.ok) {
-              console.warn("[TasksKanban] assignees API falhou:", await r.text().catch(() => ""));
-            }
-          } catch (e) {
-            console.warn("[TasksKanban] assignees API exceção:", e);
-          }
-        }
-        setAssignees(mergeProfileIntoAssigneeOptions(fromLocal, profile));
-        return;
-      }
+      if (!supabase) return;
       try {
         const r = await fetch(
           `/api/tasks/assignees?companyId=${encodeURIComponent(companyId)}`,
@@ -338,10 +262,10 @@ export function TasksKanban({
       }
     }
     void loadAssignees();
-  }, [backend, companyId, profile]);
+  }, [companyId, profile]);
 
   useEffect(() => {
-    if (backend !== "supabase" || !supabase || !isUuid(profile.id)) return;
+    if (!supabase || !isUuid(profile.id)) return;
 
     const ch = supabase
       .channel(`tasks-assign-${companyId}-${profile.id}`)
@@ -366,7 +290,7 @@ export function TasksKanban({
     return () => {
       void supabase.removeChannel(ch);
     };
-  }, [backend, companyId, profile.id, refreshTasks, supabase]);
+  }, [companyId, profile.id, refreshTasks, supabase]);
 
   async function logHistorySupabase(
     taskId: string,
@@ -374,7 +298,7 @@ export function TasksKanban({
     oldVal: string | null,
     newVal: string | null
   ) {
-    if (backend !== "supabase" || !supabase || !isUuid(profile.id)) return;
+    if (!supabase || !isUuid(profile.id)) return;
     await supabase.from("task_history").insert({
       task_id: taskId,
       user_id: profile.id,
@@ -388,13 +312,7 @@ export function TasksKanban({
   const markViewedStable = useCallback(async () => {
     const t = detailTask;
     if (!t || t.assigned_to !== profile.id) return;
-    const now = new Date().toISOString();
-    if (backend === "local") {
-      const next = coerceTask({ ...t, viewed_at: now, updated_at: now });
-      upsertTaskLocal(companyId, next);
-      await refreshTasks();
-      return;
-    }
+    if (!supabase) return;
     try {
       await fetch("/api/tasks/mark-viewed", {
         method: "POST",
@@ -406,21 +324,11 @@ export function TasksKanban({
       /* ignore */
     }
     await refreshTasks();
-  }, [backend, companyId, detailTask, profile.id, refreshTasks]);
+  }, [companyId, detailTask, profile.id, refreshTasks]);
 
   async function recomputeAndSaveParent(parentId: string) {
     const nowIso = new Date().toISOString();
-    if (backend === "local") {
-      const store = loadLocalTasksStore(companyId);
-      const parentRow = store.tasks.find((x) => x.id === parentId);
-      if (!parentRow) return;
-      const parent = coerceTask(parentRow);
-      if (!parent.status_auto) return;
-      const subsFor = store.subtasks.filter((s) => s.task_id === parentId);
-      const patch = patchParentFromSubtasks(parent, subsFor, nowIso);
-      upsertTaskLocal(companyId, coerceTask({ ...parent, ...patch }));
-      return;
-    }
+    if (!supabase) return;
 
     const { data: prow, error: pErr } = await supabase!
       .from("tasks")
@@ -467,19 +375,7 @@ export function TasksKanban({
     const progress =
       newStatus === "done" ? 100 : newStatus === "in_progress" ? 50 : 0;
 
-    if (backend === "local") {
-      const updated = coerceTask({ ...t, status: newStatus, progress, updated_at: now });
-      upsertTaskLocal(companyId, updated, [
-        {
-          user_id: profile.id,
-          action: "status_change",
-          old_value: t.status,
-          new_value: newStatus,
-        },
-      ]);
-      await refreshTasks();
-      return;
-    }
+    if (!supabase) return;
 
     const { error } = await supabase!
       .from("tasks")
@@ -512,32 +408,7 @@ export function TasksKanban({
     const dept = values.department_id?.trim() || null;
     const statusAuto = values.status_auto;
 
-    if (backend === "local") {
-      const id = uuidLocal();
-      const row = coerceTask({
-        id,
-        company_id: companyId,
-        title: values.title.trim(),
-        description: values.description.trim() || null,
-        status: "todo",
-        priority: values.priority,
-        due_date: due,
-        assigned_to: assigned,
-        created_by: profile.id,
-        created_at: now,
-        updated_at: now,
-        department_id: dept,
-        status_auto: statusAuto,
-        progress: 0,
-        viewed_at: null,
-      });
-      upsertTaskLocal(companyId, row, [
-        { user_id: profile.id, action: "created", old_value: null, new_value: row.title },
-      ]);
-      toast.success("Tarefa criada");
-      await refreshTasks();
-      return;
-    }
+    if (!supabase) return;
 
     const payload = {
       company_id: companyId,
@@ -605,13 +476,7 @@ export function TasksKanban({
       });
     }
 
-    if (backend === "local") {
-      upsertTaskLocal(companyId, merged);
-      setDetailTask(merged);
-      toast.success("Guardado");
-      await refreshTasks();
-      return;
-    }
+    if (!supabase) return;
 
     const { error } = await supabase!
       .from("tasks")
@@ -637,13 +502,7 @@ export function TasksKanban({
 
   async function handleDeleteDetail() {
     if (!detailTask) return;
-    if (backend === "local") {
-      deleteTaskLocal(companyId, detailTask.id);
-      toast.success("Eliminada");
-      setDetailTask(null);
-      await refreshTasks();
-      return;
-    }
+    if (!supabase) return;
     const { error } = await supabase!.from("tasks").delete().eq("id", detailTask.id);
     if (error) throw new Error(error.message);
     toast.success("Eliminada");
@@ -655,12 +514,7 @@ export function TasksKanban({
     const st = subtasksList.find((s) => s.id === subId);
     if (!st) return;
 
-    if (backend === "local") {
-      upsertSubtaskLocal(companyId, { ...st, status });
-      await recomputeAndSaveParent(st.task_id);
-      await refreshTasks();
-      return;
-    }
+    if (!supabase) return;
 
     const { error } = await supabase!.from("subtasks").update({ status }).eq("id", subId);
     if (error) {
@@ -678,22 +532,7 @@ export function TasksKanban({
       ...subtasksList.filter((s) => s.task_id === detailTask.id).map((s) => s.sort_order)
     );
 
-    if (backend === "local") {
-      const now = new Date().toISOString();
-      const row: Subtask = {
-        id: uuidLocal(),
-        task_id: detailTask.id,
-        title,
-        description: description || null,
-        status: "todo",
-        sort_order: mx + 1,
-        created_at: now,
-      };
-      upsertSubtaskLocal(companyId, row);
-      await recomputeAndSaveParent(detailTask.id);
-      await refreshTasks();
-      return;
-    }
+    if (!supabase) return;
 
     const { error } = await supabase!.from("subtasks").insert({
       task_id: detailTask.id,
@@ -714,12 +553,7 @@ export function TasksKanban({
     const t = commentsOpenFor;
     if (!t || !canCommentTasks) return;
 
-    if (backend === "local") {
-      addCommentLocal(companyId, { task_id: t.id, user_id: profile.id, comment: text });
-      toast.success("Comentário adicionado");
-      await refreshTasks();
-      return;
-    }
+    if (!supabase) return;
 
     const { error } = await supabase!.from("task_comments").insert({
       task_id: t.id,
@@ -748,8 +582,7 @@ export function TasksKanban({
         <div>
           <h2 className="text-lg font-semibold text-slate-900">Atividades</h2>
           <p className="text-xs text-slate-500">
-            Cards automáticos seguem subtarefas. Dados{" "}
-            {backend === "local" ? "no browser (local)" : "no Supabase"}.
+            Cards automáticos seguem subtarefas.
           </p>
         </div>
         {canCreate && (

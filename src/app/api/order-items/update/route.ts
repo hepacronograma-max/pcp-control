@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { syncAlmoxarifadoOnProgram } from "@/lib/supabase/sync-almoxarifado-on-program";
 import { syncAlmoxOnProductionEndChange } from "@/lib/supabase/sync-almox-on-production-end";
@@ -23,7 +22,6 @@ import { OMIE_SYNC_RESOLVED_FLAG } from "@/lib/utils/omie-sync-alerts";
 async function assertCanEditOrders(): Promise<
   { ok: true } | { ok: false; response: NextResponse }
 > {
-  if (await hasServerLocalAuthCookie()) return { ok: true };
   const authClient = await createServerSupabaseClient();
   const {
     data: { user },
@@ -61,7 +59,6 @@ async function assertCanEditOrders(): Promise<
 async function assertCanFinishOrders(): Promise<
   { ok: true } | { ok: false; response: NextResponse }
 > {
-  if (await hasServerLocalAuthCookie()) return { ok: true };
   const authClient = await createServerSupabaseClient();
   const {
     data: { user },
@@ -94,15 +91,12 @@ async function assertCanFinishOrders(): Promise<
  */
 export async function POST(request: NextRequest) {
   try {
-    const hasLocalAuth = await hasServerLocalAuthCookie();
-    if (!hasLocalAuth) {
-      const authClient = await createServerSupabaseClient();
-      const {
-        data: { user },
-      } = await authClient.auth.getUser();
-      if (!user) {
-        return NextResponse.json({ success: false, error: "Não autenticado" }, { status: 401 });
-      }
+    const authClient = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await authClient.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ success: false, error: "Não autenticado" }, { status: 401 });
     }
 
     const body = await request.json();

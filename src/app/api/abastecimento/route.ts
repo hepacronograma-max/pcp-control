@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertPackagingCompanyAccess } from "@/lib/packaging/access";
 import { fetchActorProfile } from "@/lib/supabase/fetch-actor-profile";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import {
   ABASTECIMENTO_DEFAULT_SORT,
   compareAbastecimentoItems,
@@ -333,9 +332,6 @@ async function actorCan(
   | { ok: true; actorId: string | null }
   | { ok: false; error: string; status: number }
 > {
-  if (await hasServerLocalAuthCookie()) {
-    return { ok: true, actorId: null };
-  }
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },

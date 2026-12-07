@@ -1,4 +1,3 @@
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -51,8 +50,7 @@ function canRolePcpReplyToComercialObservation(
   );
 }
 
-async function resolveActorDisplayName(isLocalAuth: boolean): Promise<string> {
-  if (isLocalAuth) return "Administrador local";
+async function resolveActorDisplayName(): Promise<string> {
   const supabaseAuth = await createServerSupabaseClient();
   const {
     data: { user },
@@ -85,74 +83,49 @@ export async function GET(request: NextRequest) {
   try {
     const supabase = createSupabaseAdminClient();
     const param = request.nextUrl.searchParams.get("companyId")?.trim() ?? "";
-    const isLocalAuth = await hasServerLocalAuthCookie();
-
     let companyId: string | null = null;
     let profileRole: string | null = null;
 
-    if (!isLocalAuth) {
-      const supabaseAuth = await createServerSupabaseClient();
-      const {
-        data: { user },
-      } = await supabaseAuth.auth.getUser();
-      if (!user) {
-        return NextResponse.json({ error: "not authenticated" }, { status: 401 });
-      }
+    const supabaseAuth = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabaseAuth.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: "not authenticated" }, { status: 401 });
+    }
 
-      const { data: profile } = await supabaseAuth
-        .from("profiles")
-        .select("company_id, role")
-        .eq("id", user.id)
-        .single();
-      profileRole = profile?.role ?? null;
+    const { data: profile } = await supabaseAuth
+      .from("profiles")
+      .select("company_id, role")
+      .eq("id", user.id)
+      .single();
+    profileRole = profile?.role ?? null;
 
-      if (!canRoleViewComercial(profileRole)) {
-        return NextResponse.json({ error: "forbidden" }, { status: 403 });
-      }
+    if (!canRoleViewComercial(profileRole)) {
+      return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    }
 
-      if (param && isUuid(param)) {
-        const { data: row } = await supabase
-          .from("companies")
-          .select("id")
-          .eq("id", param)
-          .maybeSingle();
-        if (row?.id) {
-          if (profile?.role !== "super_admin" && param !== profile?.company_id) {
-            return NextResponse.json({ error: "forbidden" }, { status: 403 });
-          }
-          companyId = row.id;
+    if (param && isUuid(param)) {
+      const { data: row } = await supabase
+        .from("companies")
+        .select("id")
+        .eq("id", param)
+        .maybeSingle();
+      if (row?.id) {
+        if (profile?.role !== "super_admin" && param !== profile?.company_id) {
+          return NextResponse.json({ error: "forbidden" }, { status: 403 });
         }
+        companyId = row.id;
       }
+    }
 
-      if (!companyId) {
-        if (profile?.company_id) {
-          companyId = profile.company_id;
-        } else if (profile?.role === "super_admin") {
-          companyId = await resolvePrimaryCompanyId(supabase);
-        } else {
-          return NextResponse.json({ error: "no company" }, { status: 403 });
-        }
-      }
-    } else {
-      /** Login local (cookie): sem perfil Supabase — mesmo padrão que `company-data`. */
-      if (param && isUuid(param)) {
-        const { data: row } = await supabase
-          .from("companies")
-          .select("id")
-          .eq("id", param)
-          .maybeSingle();
-        if (row?.id) companyId = row.id;
-      }
-      if (!companyId) {
+    if (!companyId) {
+      if (profile?.company_id) {
+        companyId = profile.company_id;
+      } else if (profile?.role === "super_admin") {
         companyId = await resolvePrimaryCompanyId(supabase);
-      }
-      if (!companyId) {
-        const { data: anyCompany } = await supabase
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        companyId = anyCompany?.id ?? null;
+      } else {
+        return NextResponse.json({ error: "no company" }, { status: 403 });
       }
     }
 
@@ -468,60 +441,42 @@ export async function PATCH(request: NextRequest) {
     }
 
     const orderCompanyId = orderRow.company_id as string;
-    const isLocalAuth = await hasServerLocalAuthCookie();
-
-    if (isLocalAuth) {
-      let primary = await resolvePrimaryCompanyId(supabaseAdmin);
-      if (!primary) {
-        const { data: anyCompany } = await supabaseAdmin
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        primary = anyCompany?.id ?? null;
-      }
-      if (primary && orderCompanyId !== primary) {
-        return NextResponse.json({ success: false, error: "Sem permissão" }, { status: 403 });
-      }
-    }
 
     const nowIso = new Date().toISOString();
 
     if (hasDeliveryKey) {
-      if (!isLocalAuth) {
-        const supabaseAuth = await createServerSupabaseClient();
-        const {
-          data: { user },
-        } = await supabaseAuth.auth.getUser();
-        if (!user) {
-          return NextResponse.json(
-            { success: false, error: "Não autenticado" },
-            { status: 401 }
-          );
-        }
-        const { data: profile } = await supabaseAuth
-          .from("profiles")
-          .select("company_id, role")
-          .eq("id", user.id)
-          .single();
+      const supabaseAuth = await createServerSupabaseClient();
+      const {
+        data: { user },
+      } = await supabaseAuth.auth.getUser();
+      if (!user) {
+        return NextResponse.json(
+          { success: false, error: "Não autenticado" },
+          { status: 401 }
+        );
+      }
+      const { data: profile } = await supabaseAuth
+        .from("profiles")
+        .select("company_id, role")
+        .eq("id", user.id)
+        .single();
 
-        if (!profile || !canRoleEditComercialDelivery(profile.role)) {
-          return NextResponse.json(
-            {
-              success: false,
-              error:
-                "Somente Comercial pode alterar o prazo de entrega (vendas).",
-            },
-            { status: 403 }
-          );
-        }
-        const cid = profile.company_id as string | null;
-        if (profile.role !== "super_admin" && cid !== orderCompanyId) {
-          return NextResponse.json(
-            { success: false, error: "Pedido de outra empresa" },
-            { status: 403 }
-          );
-        }
+      if (!profile || !canRoleEditComercialDelivery(profile.role)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Somente Comercial pode alterar o prazo de entrega (vendas).",
+          },
+          { status: 403 }
+        );
+      }
+      const cid = profile.company_id as string | null;
+      if (profile.role !== "super_admin" && cid !== orderCompanyId) {
+        return NextResponse.json(
+          { success: false, error: "Pedido de outra empresa" },
+          { status: 403 }
+        );
       }
 
       const delivery = toDateOnly(body.delivery_deadline);
@@ -566,41 +521,39 @@ export async function PATCH(request: NextRequest) {
           ? null
           : String(rawObs).trim().slice(0, 2000) || null;
 
-      if (!isLocalAuth) {
-        const supabaseAuth = await createServerSupabaseClient();
-        const {
-          data: { user },
-        } = await supabaseAuth.auth.getUser();
-        if (!user) {
-          return NextResponse.json(
-            { success: false, error: "Não autenticado" },
-            { status: 401 }
-          );
-        }
-        const { data: profile } = await supabaseAuth
-          .from("profiles")
-          .select("company_id, role")
-          .eq("id", user.id)
-          .single();
+      const supabaseAuth = await createServerSupabaseClient();
+      const {
+        data: { user },
+      } = await supabaseAuth.auth.getUser();
+      if (!user) {
+        return NextResponse.json(
+          { success: false, error: "Não autenticado" },
+          { status: 401 }
+        );
+      }
+      const { data: profile } = await supabaseAuth
+        .from("profiles")
+        .select("company_id, role")
+        .eq("id", user.id)
+        .single();
 
-        if (!profile || !canRoleEditComercialObservation(profile.role)) {
-          return NextResponse.json({ success: false, error: "Sem permissão" }, { status: 403 });
-        }
-        const cid = profile.company_id as string | null;
-        if (
-          profile.role !== "super_admin" &&
-          cid !== orderCompanyId
-        ) {
-          return NextResponse.json(
-            { success: false, error: "Pedido de outra empresa" },
-            { status: 403 }
-          );
-        }
+      if (!profile || !canRoleEditComercialObservation(profile.role)) {
+        return NextResponse.json({ success: false, error: "Sem permissão" }, { status: 403 });
+      }
+      const cid = profile.company_id as string | null;
+      if (
+        profile.role !== "super_admin" &&
+        cid !== orderCompanyId
+      ) {
+        return NextResponse.json(
+          { success: false, error: "Pedido de outra empresa" },
+          { status: 403 }
+        );
       }
 
       let actorLabel: string;
       try {
-        actorLabel = await resolveActorDisplayName(isLocalAuth);
+        actorLabel = await resolveActorDisplayName();
       } catch {
         actorLabel = "Usuário";
       }
@@ -652,44 +605,42 @@ export async function PATCH(request: NextRequest) {
         ? null
         : String(rawReply).trim().slice(0, 2000) || null;
 
-    if (!isLocalAuth) {
-      const supabaseAuth = await createServerSupabaseClient();
-      const {
-        data: { user },
-      } = await supabaseAuth.auth.getUser();
-      if (!user) {
-        return NextResponse.json(
-          { success: false, error: "Não autenticado" },
-          { status: 401 }
-        );
-      }
-      const { data: profile } = await supabaseAuth
-        .from("profiles")
-        .select("company_id, role")
-        .eq("id", user.id)
-        .single();
+    const supabaseAuth = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabaseAuth.auth.getUser();
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: "Não autenticado" },
+        { status: 401 }
+      );
+    }
+    const { data: profile } = await supabaseAuth
+      .from("profiles")
+      .select("company_id, role")
+      .eq("id", user.id)
+      .single();
 
-      if (!profile || !canRolePcpReplyToComercialObservation(profile.role)) {
-        return NextResponse.json(
-          { success: false, error: "Sem permissão para responder como PCP." },
-          { status: 403 }
-        );
-      }
-      const cid = profile.company_id as string | null;
-      if (
-        profile.role !== "super_admin" &&
-        cid !== orderCompanyId
-      ) {
-        return NextResponse.json(
-          { success: false, error: "Pedido de outra empresa" },
-          { status: 403 }
-        );
-      }
+    if (!profile || !canRolePcpReplyToComercialObservation(profile.role)) {
+      return NextResponse.json(
+        { success: false, error: "Sem permissão para responder como PCP." },
+        { status: 403 }
+      );
+    }
+    const cid = profile.company_id as string | null;
+    if (
+      profile.role !== "super_admin" &&
+      cid !== orderCompanyId
+    ) {
+      return NextResponse.json(
+        { success: false, error: "Pedido de outra empresa" },
+        { status: 403 }
+      );
     }
 
     let actorLabel: string;
     try {
-      actorLabel = await resolveActorDisplayName(isLocalAuth);
+      actorLabel = await resolveActorDisplayName();
     } catch {
       actorLabel = "PCP";
     }

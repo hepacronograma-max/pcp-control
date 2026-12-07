@@ -1,4 +1,3 @@
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertTasksCompanyAccess } from "@/lib/tasks-api-guard";
@@ -47,16 +46,6 @@ async function fetchProfilesForCompany(
 
   const list = (rows1 ?? []) as Record<string, unknown>[];
 
-  /** Perfis órfãos: `profiles.company_id` ainda `"local-company"` após empresa principal ser UUID */
-  const hasLocalAuth = await hasServerLocalAuthCookie();
-  if (list.length === 0 && hasLocalAuth) {
-    const { data: rows2, error: err2 } = await admin
-      .from("profiles")
-      .select("*")
-      .eq("company_id", "local-company");
-    if (err2) return { rows: [], error: err2 };
-    return { rows: (rows2 ?? []) as Record<string, unknown>[], error: null };
-  }
 
   return { rows: list, error: null };
 }

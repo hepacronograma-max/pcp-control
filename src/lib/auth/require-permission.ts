@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { hasPermission, PERMISSIONS } from "@/lib/utils/permissions";
 
 export type PermissionGate =
@@ -16,9 +15,6 @@ export type PermissionGate =
 export async function requirePermission(
   permission: keyof typeof PERMISSIONS
 ): Promise<PermissionGate> {
-  if (await hasServerLocalAuthCookie()) {
-    return { ok: true, userId: null, companyId: null };
-  }
 
   const supabase = await createServerSupabaseClient();
   const {

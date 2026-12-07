@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { reconcileAlmoxMirrorsForCompany } from "@/lib/supabase/reconcile-almoxarifado";
 
@@ -10,14 +9,12 @@ import { reconcileAlmoxMirrorsForCompany } from "@/lib/supabase/reconcile-almoxa
  */
 export async function POST(request: NextRequest) {
   try {
-    if (!(await hasServerLocalAuthCookie())) {
-      const authClient = await createServerSupabaseClient();
-      const {
-        data: { user },
-      } = await authClient.auth.getUser();
-      if (!user) {
-        return NextResponse.json({ success: false, error: "Não autenticado" }, { status: 401 });
-      }
+    const authClient = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await authClient.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ success: false, error: "Não autenticado" }, { status: 401 });
     }
 
     const body = await request.json();

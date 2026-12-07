@@ -7,7 +7,7 @@
    - `SUPABASE_SERVICE_ROLE_KEY` (nova)
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` (nova)
 3. Criar **`CLEANUP_SECRET`** (string longa aleatória, 32+ caracteres).
-4. **Não** definir: `NEXT_PUBLIC_PCP_ALLOW_LOCAL_AUTH`, `PCP_ALLOW_LOCAL_AUTH`.
+4. (O antigo login local foi removido do código em dez/2026 — não há mais variáveis para ele.)
 5. **Redeploy** Production.
 6. Testar login e lista de pedidos.
 
@@ -27,8 +27,6 @@ curl.exe -i -X POST "https://pcp-control.vercel.app/api/cleanup?dry_run=1" `
 ## Desenvolvimento local (.env.local)
 
 ```env
-PCP_LOCAL_DEV_EMAIL=admin@local
-PCP_LOCAL_DEV_PASSWORD=sua-senha-forte-local
 CLEANUP_SECRET=outro-secret-so-para-dev
 ```
 
@@ -39,10 +37,8 @@ Nunca use `123456` em produção. Credenciais fixas foram removidas do código.
 | Item | Comportamento |
 |------|----------------|
 | `/api/cleanup` | Exige `CLEANUP_SECRET` no servidor; header `x-cleanup-key` obrigatório |
-| Login local | Só `localhost`; credenciais só via `PCP_LOCAL_DEV_*` no servidor |
-| Cookie `pcp-local-auth` | `httpOnly`; ignorado em produção (`VERCEL_ENV=production`) |
-| `pcp-local-auth` em APIs | Só válido se `allowLocalAuth()` (não em Vercel prod) |
-| `/api/effective-company` | Exige sessão Supabase ou dev local |
+| Login local / modo demo | Removido (dez/2026). Login só pelo Supabase Auth, em qualquer ambiente |
+| `/api/effective-company` | Exige sessão Supabase |
 | `public/backup-inicial.json` | Removido do repositório |
 
 ## Branch protection (GitHub)

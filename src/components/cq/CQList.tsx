@@ -19,14 +19,6 @@ import type { CQTargetType, CQRegistro } from "@/lib/types/cq";
 import { toast } from "sonner";
 import { normalizeUserRole } from "@/lib/utils/permissions";
 import { isUuid } from "@/lib/utils/is-uuid";
-import { allowLocalAuthClient } from "@/lib/allow-local-auth";
-
-function hasPcpLocalDevSession(): boolean {
-  if (typeof window === "undefined") return false;
-  return (
-    allowLocalAuthClient() && !!window.localStorage.getItem("pcp-local-profile")
-  );
-}
 
 interface CQListProps {
   targetType: CQTargetType;
@@ -55,38 +47,8 @@ export function CQList({
   const [resolvendo, setResolvendo] = useState<string | null>(null);
   const supabase = createClient();
   const companyUuid = Boolean(companyId && isUuid(companyId));
-  const useLocalApi = hasPcpLocalDevSession() && companyUuid;
 
   const loadRegistros = useCallback(async () => {
-    if (useLocalApi) {
-      setLoading(true);
-      try {
-        const params = new URLSearchParams({
-          companyId: companyId!,
-          target_type: targetType,
-          target_id: targetId,
-        });
-        const url = `/api/cq/registros?${params.toString()}`;
-        console.debug("[CQList] GET", url);
-        const r = await fetch(url, { credentials: "include" });
-        const j = (await r.json()) as { registros?: CQRegistro[]; error?: string };
-        if (!r.ok) {
-          console.error("[CQList] API:", j.error ?? r.status);
-          toast.error(
-            typeof j.error === "string" && j.error.includes("relation")
-              ? "Tabelas CQ ausentes (supabase-cq.sql)."
-              : j.error ?? "Erro ao carregar ocorrências"
-          );
-          setRegistros([]);
-        } else {
-          setRegistros(j.registros ?? []);
-          console.debug("[CQList] registros API:", (j.registros ?? []).length);
-        }
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
 
     if (!supabase) {
       setRegistros([]);
@@ -117,30 +79,9 @@ export function CQList({
       setRegistros((data ?? []) as CQRegistro[]);
     }
     setLoading(false);
-  }, [useLocalApi, companyId, supabase, targetType, targetId]);
+  }, [companyId, supabase, targetType, targetId]);
 
   const loadUnresolvedCount = useCallback(async () => {
-    if (useLocalApi) {
-      try {
-        const params = new URLSearchParams({
-          companyId: companyId!,
-          target_type: targetType,
-          target_id: targetId,
-        });
-        const r = await fetch(`/api/cq/registros?${params}`, {
-          credentials: "include",
-        });
-        const j = (await r.json()) as { registros?: CQRegistro[] };
-        if (r.ok) {
-          setUnresolvedCount(
-            (j.registros ?? []).filter((x) => !x.resolvido_em).length
-          );
-        }
-      } catch {
-        /* ignore */
-      }
-      return;
-    }
     if (!supabase) return;
     const { count, error } = await supabase
       .from("cq_registros")
@@ -149,7 +90,7 @@ export function CQList({
       .eq("target_id", targetId)
       .is("resolvido_em", null);
     if (!error) setUnresolvedCount(count ?? 0);
-  }, [useLocalApi, companyId, supabase, targetType, targetId]);
+  }, [companyId, supabase, targetType, targetId]);
 
   useEffect(() => {
     void loadUnresolvedCount();
@@ -187,30 +128,6 @@ export function CQList({
 
     setResolvendo(registroId);
 
-    if (useLocalApi) {
-      const resolvido_por =
-        userId && isUuid(userId) ? userId : null;
-      const r = await fetch("/api/cq/registros", {
-        method: "PATCH",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company_id: companyId,
-          id: registroId,
-          resolvido_por,
-        }),
-      });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) {
-        toast.error(j.error ?? "Erro ao marcar como resolvida");
-      } else {
-        toast.success("Ocorrência marcada como resolvida!");
-        void loadRegistros();
-        void loadUnresolvedCount();
-      }
-      setResolvendo(null);
-      return;
-    }
 
     if (!supabase) {
       setResolvendo(null);

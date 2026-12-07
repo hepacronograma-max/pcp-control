@@ -6,7 +6,7 @@ import { foldStandaloneLogisticaIntoAlmox } from "@/lib/supabase/fold-logistica-
 import { productionLineNameIsStandaloneLogistica } from "@/lib/utils/nav-line-groups";
 
 /**
- * CRUD de linhas de produção com service role (login local na rede / cookie pcp-local-auth).
+ * CRUD de linhas de produção com service role (permissão validada no servidor).
  * O cliente Supabase no browser não tem permissão RLS para managers locais.
  */
 export async function POST(request: NextRequest) {
