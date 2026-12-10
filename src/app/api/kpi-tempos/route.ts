@@ -14,12 +14,14 @@ type ItemRow = {
   id: string;
   order_id: string;
   line_id: string | null;
-  created_at: string | null;
   almox_supplied_at: string | null;
   almox_supplied_auto: boolean | null;
   production_started_at: string | null;
   completed_at: string | null;
-  order: { company_id: string; finished_at: string | null } | { company_id: string; finished_at: string | null }[] | null;
+  order:
+    | { company_id: string; created_at: string | null; finished_at: string | null }
+    | { company_id: string; created_at: string | null; finished_at: string | null }[]
+    | null;
 };
 
 function one<T>(v: T | T[] | null | undefined): T | null {
@@ -73,7 +75,7 @@ export async function GET(request: NextRequest) {
     supabase
       .from("order_items")
       .select(
-        "id, order_id, line_id, created_at, almox_supplied_at, almox_supplied_auto, production_started_at, completed_at, order:orders!inner(company_id, finished_at)"
+        "id, order_id, line_id, almox_supplied_at, almox_supplied_auto, production_started_at, completed_at, order:orders!inner(company_id, created_at, finished_at)"
       )
       .eq("order.company_id", companyId)
       .not("completed_at", "is", null)
@@ -112,7 +114,8 @@ export async function GET(request: NextRequest) {
     order_id: r.order_id,
     line_id: r.line_id,
     line_name: r.line_id ? nomeLinha.get(r.line_id) ?? null : null,
-    created_at: r.created_at,
+    // order_items não tem created_at: a entrada é quando o pedido entrou no PCP.
+    created_at: one(r.order)?.created_at ?? null,
     almox_supplied_at: r.almox_supplied_at,
     almox_supplied_auto: r.almox_supplied_auto,
     production_started_at: r.production_started_at,
