@@ -2,7 +2,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { resolvePrimaryCompanyId } from "@/lib/supabase/resolve-primary-company";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { hasPermission } from "@/lib/utils/permissions";
 import { isUuid } from "@/lib/utils/is-uuid";
 
@@ -28,33 +27,6 @@ export async function assertPackagingCompanyAccess(
     return { ok: false, error: "Servidor sem Supabase", status: 503 };
   }
 
-  const hasLocalAuth = await hasServerLocalAuthCookie();
-
-  if (hasLocalAuth) {
-    let primary = await resolvePrimaryCompanyId(admin);
-    if (!primary) {
-      const { data: anyCompany } = await admin
-        .from("companies")
-        .select("id")
-        .limit(1)
-        .maybeSingle();
-      primary = anyCompany?.id ?? null;
-    }
-    if (primary && companyIdParam !== primary) {
-      return { ok: false, error: "Não permitido para esta empresa", status: 403 };
-    }
-    if (!primary) {
-      const { data: row } = await admin
-        .from("companies")
-        .select("id")
-        .eq("id", companyIdParam)
-        .maybeSingle();
-      if (!row?.id) {
-        return { ok: false, error: "Empresa não encontrada", status: 400 };
-      }
-    }
-    return { ok: true, admin };
-  }
 
   const supabase = await createServerSupabaseClient();
   const {

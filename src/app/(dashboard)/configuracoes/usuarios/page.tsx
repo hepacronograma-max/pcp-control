@@ -4,16 +4,7 @@ import { useEffect, useState } from "react";
 import { useUser } from "@/lib/hooks/use-user";
 import { useEffectiveCompanyId } from "@/lib/hooks/use-effective-company";
 import { createClient } from "@/lib/supabase/client";
-import { shouldUseLocalServiceApi } from "@/lib/local-service-api";
 import type { Profile, ProductionLine } from "@/lib/types/database";
-import {
-  createLocalUser,
-  updateLocalUser,
-  deleteLocalUser,
-  getLocalUserWithLines,
-  getLocalUsers,
-  toggleLocalUserActive,
-} from "@/lib/local-users";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,8 +21,6 @@ import {
 } from "@/lib/utils/permissions";
 import { assignableProductionLines } from "@/lib/utils/nav-line-groups";
 
-const LOCAL_LINES_KEY = "pcp-local-lines";
-
 type StaffFormRole = StaffPosition;
 
 function profileRoleLabel(
@@ -46,19 +35,6 @@ function isValidAuthEmail(email: string): boolean {
   const e = email.trim();
   if (e.length < 5) return false;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
-}
-
-function loadLocalLines(companyId: string): ProductionLine[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(LOCAL_LINES_KEY);
-    const all = raw ? (JSON.parse(raw) as ProductionLine[]) : [];
-    return all
-      .filter((l) => l.company_id === companyId)
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  } catch {
-    return [];
-  }
 }
 
 interface UserWithLines extends Profile {
@@ -85,29 +61,10 @@ export default function UsersSettingsPage() {
   const [formLineIds, setFormLineIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deleteByEmail, setDeleteByEmail] = useState("");
-  const [deletingByEmail, setDeletingByEmail] = useState(false);
   const [sendingResetId, setSendingResetId] = useState<string | null>(null);
 
-  /**
-   * "Local" só quando não há Supabase ou é demo sem cookie de API.
-   * Com `pcp-local-auth` + Supabase, usamos o mesmo banco que o resto do app
-   * (senão linhas ficam vazias — vinham só do localStorage).
-   */
-  const isLocal =
-    !supabase ||
-    (profile?.company_id === "local-company" &&
-      !shouldUseLocalServiceApi(profile)) ||
-    (profile?.id === "local-admin" && !shouldUseLocalServiceApi(profile));
-
-  function reloadUsers() {
-    if (!profile?.company_id) return;
-    if (isLocal) {
-      const allLines = loadLocalLines(profile.company_id);
-      setLines(assignableProductionLines(allLines));
-      setUsers(getLocalUserWithLines(profile.company_id, allLines));
-    }
-  }
+  /** Sem Supabase configurado não há de onde ler/gravar usuários. */
+  const isLocal = !supabase;
 
   useEffect(() => {
     if (!profile?.company_id) return;
@@ -117,13 +74,6 @@ export default function UsersSettingsPage() {
 
     const companyId = effectiveCompanyId ?? profile.company_id;
 
-    if (isLocal) {
-      const allLines = loadLocalLines(companyId);
-      const localUsers = getLocalUserWithLines(companyId, allLines);
-      setLines(assignableProductionLines(allLines));
-      setUsers(localUsers);
-      return;
-    }
     if (!supabase) return;
     const client = supabase;
     async function load() {
@@ -150,25 +100,12 @@ export default function UsersSettingsPage() {
       }
 
       let allLines: ProductionLine[] | null = null;
-      if (shouldUseLocalServiceApi(profile)) {
-        try {
-          const res = await fetch(
-            `/api/company-data?companyId=${encodeURIComponent(companyId)}&lite=1`,
-            { credentials: "include" }
-          );
-          const json = (await res.json()) as { lines?: ProductionLine[] };
-          allLines = (json.lines ?? []) as ProductionLine[];
-        } catch {
-          allLines = [];
-        }
-      } else {
-        const { data } = await client
-          .from("production_lines")
-          .select("*")
-          .eq("company_id", companyId)
-          .order("sort_order", { ascending: true });
-        allLines = data;
-      }
+      const { data } = await client
+        .from("production_lines")
+        .select("*")
+        .eq("company_id", companyId)
+        .order("sort_order", { ascending: true });
+      allLines = data;
 
       const { data: opLines } = await client
         .from("operator_lines")
@@ -325,47 +262,6 @@ export default function UsersSettingsPage() {
       : [];
     setSaving(true);
     try {
-      if (isLocal) {
-        if (modalMode === "create") {
-          const existing = getLocalUsers().filter(
-            (u) => u.company_id === profile.company_id
-          );
-          if (existing.some((u) => u.email.toLowerCase() === formEmail.trim().toLowerCase())) {
-            toast.error("Já existe um usuário com este email");
-            setSaving(false);
-            return;
-          }
-          createLocalUser({
-            fullName: formName.trim(),
-            email: formEmail.trim(),
-            password: formPassword,
-            role: formRole,
-            extraRoles,
-            companyId: profile.company_id,
-            lineIds,
-          });
-          toast.success("Usuário criado com sucesso");
-        } else if (modalMode === "edit" && editUserId) {
-          const ok = updateLocalUser(editUserId, {
-            fullName: formName.trim(),
-            email: formEmail.trim(),
-            password: formPassword || undefined,
-            role: formRole,
-            extraRoles,
-            lineIds,
-          });
-          if (ok) {
-            toast.success("Usuário atualizado");
-          } else {
-            toast.error("Erro ao atualizar usuário");
-          }
-        }
-        closeModal();
-        reloadUsers();
-        setSaving(false);
-        return;
-      }
-
       // Supabase mode
       if (modalMode === "create") {
         const res = await fetch("/api/users", {
@@ -468,53 +364,7 @@ export default function UsersSettingsPage() {
     }
   }
 
-  async function handleDeleteByEmailAuth() {
-    const email = deleteByEmail.trim();
-    if (!email) {
-      toast.error("Informe o e-mail");
-      return;
-    }
-    if (!shouldUseLocalServiceApi(profile)) {
-      toast.error("Disponível apenas para administrador local.");
-      return;
-    }
-    setDeletingByEmail(true);
-    try {
-      const res = await fetch(
-        `/api/users?email=${encodeURIComponent(email)}`,
-        { method: "DELETE", credentials: "include" }
-      );
-      let data: { success?: boolean; error?: string } = {};
-      try {
-        data = await res.json();
-      } catch {
-        data = { error: `Erro ${res.status}` };
-      }
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Erro ao excluir");
-      }
-      toast.success("Usuário removido. Cadastre de novo com o mesmo e-mail.");
-      setDeleteByEmail("");
-      window.location.reload();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao excluir");
-    } finally {
-      setDeletingByEmail(false);
-    }
-  }
-
   async function handleDelete(userId: string) {
-    if (isLocal) {
-      const ok = deleteLocalUser(userId);
-      if (ok) {
-        toast.success("Usuário excluído");
-        reloadUsers();
-      } else {
-        toast.error("Erro ao excluir usuário");
-      }
-      setConfirmDeleteId(null);
-      return;
-    }
     try {
       const res = await fetch(
         `/api/users?userId=${encodeURIComponent(userId)}`,
@@ -539,16 +389,6 @@ export default function UsersSettingsPage() {
   }
 
   async function handleToggleActive(id: string, active: boolean) {
-    if (isLocal) {
-      const ok = toggleLocalUserActive(id, active);
-      if (ok) {
-        toast.success(active ? "Usuário ativado" : "Usuário desativado");
-        reloadUsers();
-      } else {
-        toast.error("Erro ao atualizar usuário");
-      }
-      return;
-    }
     try {
       const res = await fetch("/api/users", {
         method: "PATCH",
@@ -611,35 +451,6 @@ export default function UsersSettingsPage() {
           </Button>
         </div>
       </div>
-
-      {!isLocal && shouldUseLocalServiceApi(profile) && (
-        <div className="rounded-md border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs text-slate-700 space-y-2">
-          <p className="font-medium text-slate-800">
-            E-mail já existe no sistema mas não aparece na tabela?
-          </p>
-          <p className="text-slate-600">
-            Remova o cadastro pelo e-mail (Auth + perfil) e crie o usuário de novo em{" "}
-            <strong>+ Novo Usuário</strong>.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              className="h-8 text-xs max-w-xs"
-              type="email"
-              placeholder="mesmo@email.com"
-              value={deleteByEmail}
-              onChange={(e) => setDeleteByEmail(e.target.value)}
-            />
-            <Button
-              type="button"
-              className="h-8 text-xs bg-white text-slate-800 border border-slate-300 hover:bg-slate-100"
-              disabled={deletingByEmail}
-              onClick={() => void handleDeleteByEmailAuth()}
-            >
-              {deletingByEmail ? "Excluindo…" : "Excluir por e-mail"}
-            </Button>
-          </div>
-        </div>
-      )}
 
       <div className="rounded-lg border border-slate-200 bg-white shadow-sm overflow-x-auto">
         <table className="min-w-full text-xs">

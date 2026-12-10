@@ -1,4 +1,3 @@
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -41,40 +40,35 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "companyId required" }, { status: 400 });
   }
 
-  const isLocalAuth = await hasServerLocalAuthCookie();
+  const supabaseAuth = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabaseAuth.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: "not authenticated" }, { status: 401 });
+  }
+  const admin = createSupabaseAdminClient();
+  const profile = await fetchActorProfile(admin, user.id);
 
-  if (!isLocalAuth) {
-    const supabaseAuth = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabaseAuth.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: "not authenticated" }, { status: 401 });
-    }
-    const admin = createSupabaseAdminClient();
-    const profile = await fetchActorProfile(admin, user.id);
-
-    if (!profile || !hasPermission(profile, "viewCompras")) {
-      return NextResponse.json({ error: "forbidden" }, { status: 403 });
-    }
-    const isSuperAdmin = collectActorRoles(profile).includes("super_admin");
-    let ownCompanyId = profile.company_id;
-    if (!ownCompanyId || ownCompanyId === "local-company") {
-      ownCompanyId = await resolvePrimaryCompanyId(admin);
-    }
-    if (!ownCompanyId) {
-      return NextResponse.json({ error: "no company" }, { status: 403 });
-    }
-    if (
-      companyId !== ownCompanyId &&
-      companyId !== profile.company_id &&
-      !isSuperAdmin
-    ) {
-      return NextResponse.json({ error: "forbidden" }, { status: 403 });
-    }
+  if (!profile || !hasPermission(profile, "viewCompras")) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+  const isSuperAdmin = collectActorRoles(profile).includes("super_admin");
+  let ownCompanyId = profile.company_id;
+  if (!ownCompanyId || ownCompanyId === "local-company") {
+    ownCompanyId = await resolvePrimaryCompanyId(admin);
+  }
+  if (!ownCompanyId) {
+    return NextResponse.json({ error: "no company" }, { status: 403 });
+  }
+  if (
+    companyId !== ownCompanyId &&
+    companyId !== profile.company_id &&
+    !isSuperAdmin
+  ) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const admin = createSupabaseAdminClient();
   const today = todayIso();
 
   type PoDashRow = {

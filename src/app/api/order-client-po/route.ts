@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { extractOmieClientOrderNumber } from "@/lib/omie/mapper";
 import { isUuid } from "@/lib/utils/is-uuid";
 
@@ -12,14 +11,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "orderId inválido" }, { status: 400 });
   }
 
-  if (!(await hasServerLocalAuthCookie())) {
-    const auth = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await auth.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
-    }
+  const auth = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await auth.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
   const admin = createSupabaseAdminClient();

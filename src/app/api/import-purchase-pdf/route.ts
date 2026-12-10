@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDocument } from "pdfjs-serverless";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasRequestLocalAuthCookie } from "@/lib/server-local-auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { resolvePrimaryCompanyId } from "@/lib/supabase/resolve-primary-company";
 import { toDateOnly } from "@/lib/utils/supabase-data";
@@ -156,7 +155,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const hasLocal = hasRequestLocalAuthCookie(request);
     const supabase = createSupabaseAdminClient();
     let companyId: string | null = cid || null;
     if (!companyId) {
@@ -173,28 +171,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!hasLocal) {
-      const sAuth = await createServerSupabaseClient();
-      const { data: userWrap } = await sAuth.auth.getUser();
-      const user = userWrap.user;
-      if (!user) {
-        return NextResponse.json(
-          { success: false, error: "É necessário estar autenticado." },
-          { status: 401 }
-        );
-      }
-      const prof = await fetchActorProfile(supabase, user.id);
-      if (!prof || !hasPermission(prof, "importComprasPdfs")) {
-        return NextResponse.json({ success: false, error: "Sem permissão para importar compras." }, { status: 403 });
-      }
-      if (
-        prof.company_id &&
-        prof.company_id !== "local-company" &&
-        prof.company_id !== companyId &&
-        !collectActorRoles(prof).includes("super_admin")
-      ) {
-        companyId = prof.company_id;
-      }
+    const sAuth = await createServerSupabaseClient();
+    const { data: userWrap } = await sAuth.auth.getUser();
+    const user = userWrap.user;
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: "É necessário estar autenticado." },
+        { status: 401 }
+      );
+    }
+    const prof = await fetchActorProfile(supabase, user.id);
+    if (!prof || !hasPermission(prof, "importComprasPdfs")) {
+      return NextResponse.json({ success: false, error: "Sem permissão para importar compras." }, { status: 403 });
+    }
+    if (
+      prof.company_id &&
+      prof.company_id !== "local-company" &&
+      prof.company_id !== companyId &&
+      !collectActorRoles(prof).includes("super_admin")
+    ) {
+      companyId = prof.company_id;
     }
 
     const { data: existing, error: exErr } = await supabase

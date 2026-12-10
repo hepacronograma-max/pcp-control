@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
-import { allowLocalAuthClient } from "@/lib/allow-local-auth";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -60,13 +59,6 @@ const ROLES_CAN_REGISTER = new Set([
   "compras",
   "comercial",
 ]);
-
-function hasPcpLocalDevSession(): boolean {
-  if (typeof window === "undefined") return false;
-  return (
-    allowLocalAuthClient() && !!window.localStorage.getItem("pcp-local-profile")
-  );
-}
 
 export function CQField({
   targetType,
@@ -133,7 +125,7 @@ export function CQField({
           });
         }
       } else {
-        console.debug("[CQField] Sem sessão Supabase; categorias podem usar API (pcp-local-auth).");
+        console.debug("[CQField] Sem sessão Supabase.");
       }
     }
     void loadUserInfo();
@@ -142,7 +134,7 @@ export function CQField({
   const categoriasFetchEnabled = Boolean(
     currentCompanyId &&
       currentUserRole &&
-      (hasPcpLocalDevSession() || !!supabase)
+      !!supabase
   );
 
   const categoriasFetchKey = categoriasFetchEnabled
@@ -158,20 +150,6 @@ export function CQField({
       const cid = currentCompanyId!;
       const role = currentUserRole!;
 
-      if (hasPcpLocalDevSession()) {
-        const url = `/api/cq/categorias?companyId=${encodeURIComponent(cid)}&userRole=${encodeURIComponent(role)}`;
-        console.debug("[CQField] GET", url);
-        const r = await fetch(url, { credentials: "include" });
-        const j = (await r.json()) as { categorias?: CQCategoria[]; error?: string };
-        if (!r.ok) {
-          console.error("[CQField] categorias API:", j.error ?? r.status);
-          toast.error(j.error ?? "Erro ao carregar categorias");
-          return [];
-        }
-        const list = j.categorias ?? [];
-        console.debug("[CQField] categorias API carregadas:", list.length);
-        return list;
-      }
 
       for (const catRole of categoryRoleFallbackChain(role)) {
         const { data, error } = await supabase!
@@ -235,7 +213,6 @@ export function CQField({
     };
 
     const useRegistroApi =
-      hasPcpLocalDevSession() ||
       Boolean(currentUserId && !isUuid(currentUserId));
 
     if (useRegistroApi) {
@@ -340,8 +317,8 @@ export function CQField({
     }
   }
 
-  if (!supabase && !hasPcpLocalDevSession()) {
-    console.debug("[CQField] Oculto: sem cliente Supabase e sem cookie pcp-local-auth");
+  if (!supabase) {
+    console.debug("[CQField] Oculto: sem cliente Supabase");
     return null;
   }
 

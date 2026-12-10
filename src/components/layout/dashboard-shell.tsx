@@ -1,13 +1,12 @@
 'use client';
 
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useUser } from "@/lib/hooks/use-user";
 import { useEffectiveCompanyId } from "@/lib/hooks/use-effective-company";
-import { getOperatorLineIdsForLocalUser } from "@/lib/local-users";
-import type { ProductionLine, Profile } from "@/lib/types/database";
+import type { ProductionLine } from "@/lib/types/database";
 import {
   actorUsesOperatorLines,
   canViewProductionLineMenu,
@@ -15,9 +14,7 @@ import {
   hasPermission,
 } from "@/lib/utils/permissions";
 import { isUuid } from "@/lib/utils/is-uuid";
-import { attentionMenuCountLocal } from "@/lib/tasks-local";
 import { itemNeedsProductionProgram } from "@/lib/utils/line-program-indicator";
-import { shouldUseLocalServiceApi } from "@/lib/local-service-api";
 import { usePollWhenVisible } from "@/lib/hooks/use-poll-when-visible";
 import { PRODUCTION_LINES_ACTIVE_OR } from "@/lib/supabase/production-line-filters";
 import {
@@ -54,8 +51,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     Record<string, number>
   >({});
   const [lineAttentionLoaded, setLineAttentionLoaded] = useState(false);
-  /** Uma tentativa de criar linha padrão Almoxarifado por empresa (sessão). */
-  const ensureDefaultsTriedRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!profile) return;
@@ -67,101 +62,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     const companyId = effectiveCompanyId ?? profile.company_id;
     if (!companyId) return;
 
-    /** Cookie local + Supabase: RLS do anon não aplica; mesmos dados que Pedidos (companyId explícito). */
-    const useCompanyDataApi =
-      !!supabase && !!profile && shouldUseLocalServiceApi(profile);
 
-    if (useCompanyDataApi) {
-      const resolvedCompanyId =
-        profile.company_id !== "local-company"
-          ? profile.company_id
-          : effectiveCompanyId;
-      if (!resolvedCompanyId || resolvedCompanyId === "local-company") {
-        setCompany(null);
-        setLines([]);
-        setUnprogrammedByLine({});
-        return;
-      }
-      const apiCompanyId: string = resolvedCompanyId;
-
-      let cancelled = false;
-      async function loadCompanyData() {
-        try {
-          const dataUrl = `/api/company-data?companyId=${encodeURIComponent(apiCompanyId)}&lite=1`;
-          let res = await fetch(dataUrl, {
-            credentials: "include",
-            cache: "no-store",
-          });
-          let json = await res.json();
-          if (cancelled) return;
-
-          if (
-            apiCompanyId &&
-            ensureDefaultsTriedRef.current !== apiCompanyId
-          ) {
-            ensureDefaultsTriedRef.current = apiCompanyId;
-            try {
-              const ens = await fetch("/api/production-lines", {
-                method: "POST",
-                credentials: "include",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  action: "ensure_defaults",
-                  companyId: apiCompanyId,
-                }),
-              });
-              const ej = (await ens.json()) as {
-                success?: boolean;
-                created?: boolean;
-              };
-              if (ej.success && ej.created) {
-                res = await fetch(dataUrl, { credentials: "include" });
-                json = await res.json();
-              }
-            } catch {
-              /* ignore */
-            }
-          }
-
-          if (cancelled) return;
-          setCompany(json.company ?? null);
-          const rawLines = (json.lines ?? []) as ProductionLine[];
-          setLines(assignableProductionLines(rawLines.filter((l) => l.is_active !== false)));
-          setUnprogrammedByLine(json.unprogrammedByLine ?? {});
-          if (profile && actorUsesOperatorLines(profile)) {
-            const lineIds = getOperatorLineIdsForLocalUser(profile.id);
-            setOperatorLines(lineIds.map((line_id) => ({ line_id })));
-          }
-        } catch {
-          if (!cancelled) {
-            setCompany(null);
-            setLines([]);
-            setUnprogrammedByLine({});
-          }
-        }
-      }
-      loadCompanyData();
-      /** Atualização em background: antes 5s puxava todos os pedidos — pesado. */
-      const interval = setInterval(loadCompanyData, 60000);
-      const onFocus = () => loadCompanyData();
-      window.addEventListener("focus", onFocus);
-      return () => {
-        cancelled = true;
-        clearInterval(interval);
-        window.removeEventListener("focus", onFocus);
-      };
-    }
-
-    if (!supabase) {
-      setCompany({ id: companyId, name: "Empresa Local", logo_url: null });
-      setLines([]);
-      setUnprogrammedByLine({});
-      if (actorUsesOperatorLines(profile)) {
-        const lineIds = getOperatorLineIdsForLocalUser(profile.id);
-        setOperatorLines(lineIds.map((line_id) => ({ line_id })));
-      }
-      return;
-    }
+    if (!supabase) return;
 
     const client = supabase;
     async function loadData() {
@@ -206,9 +108,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             .eq("user_id", profile!.id);
           if (opLines?.length) {
             nextOperatorLines = opLines;
-          } else {
-            const lineIds = getOperatorLineIdsForLocalUser(profile!.id);
-            nextOperatorLines = lineIds.map((line_id) => ({ line_id }));
           }
         }
         setOperatorLines(nextOperatorLines);
@@ -243,7 +142,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   usePollWhenVisible(
     () => {
       if (!supabase || !effectiveCompanyId) return;
-      if (shouldUseLocalServiceApi(profile)) return;
       void (async () => {
         try {
           const { data } = await supabase
@@ -267,7 +165,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       })();
     },
     60_000,
-    Boolean(supabase && effectiveCompanyId && profile && !shouldUseLocalServiceApi(profile))
+    Boolean(supabase && effectiveCompanyId && profile)
   );
 
   const pageTitle = useMemo(() => {
@@ -335,19 +233,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       navBuckets.logistica.some((l) => l.id === lineIdFromPath));
 
   function handleLogout() {
-    const isLocalUser =
-      !supabase ||
-      profile?.company_id === "local-company" ||
-      profile?.id === "local-admin" ||
-      profile?.id?.startsWith("local-");
-    if (isLocalUser) {
-      window.localStorage.removeItem("pcp-local-profile");
-      document.cookie = "pcp-local-auth=; path=/; max-age=0";
+    if (!supabase) {
       router.push("/login");
-      router.refresh();
       return;
     }
-    supabase!.auth.signOut().finally(() => {
+    supabase.auth.signOut().finally(() => {
       router.push("/login");
       router.refresh();
     });
@@ -358,7 +248,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     : "";
 
   // Quando profile é null (ex: perfil não existe no Supabase), mostramos menu completo
-  // para o usuário poder navegar e configurar. Evita sidebar vazio no ambiente local.
+  // para o usuário poder navegar e configurar.
   const canViewDashboard =
     !profile || hasPermission(profile, "viewDashboard");
   const canViewOrders =
@@ -376,12 +266,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     !profile || hasPermission(profile, "viewExpedicao");
   const canViewAbastecimento =
     !profile || hasPermission(profile, "viewAbastecimento");
-  /** Sem Supabase, ou perfil com id não‑UUID → contagem só em localStorage. */
-  const tasksPendingUsesLocalOnly = useMemo(() => {
-    if (!supabase) return true;
-    if (!profile?.id) return true;
-    return !isUuid(profile.id);
-  }, [profile?.id, supabase]);
+  /** Badge de tarefas só com Supabase e perfil real (id UUID). */
+  const tasksPendingDisabled = !supabase || !profile?.id || !isUuid(profile.id);
   const showProductionLines =
     profile && canViewProductionLineMenu(profile);
   const showLogisticaGroup =
@@ -396,10 +282,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     if (!companyForBadge) return;
 
     const refreshTasksBadge = () => {
-      if (tasksPendingUsesLocalOnly) {
-        setTasksPendingBadge(attentionMenuCountLocal(companyForBadge, profile.id ?? null));
-        return;
-      }
+      if (tasksPendingDisabled) return;
       void (async () => {
         try {
           const r = await fetch(
@@ -435,19 +318,14 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     profile,
     effectiveLoaded,
     effectiveCompanyId,
-    tasksPendingUsesLocalOnly,
+    tasksPendingDisabled,
   ]);
 
   usePollWhenVisible(
     () => {
       if (!profile || !effectiveLoaded || !effectiveCompanyId) return;
       const companyForBadge = effectiveCompanyId;
-      if (tasksPendingUsesLocalOnly) {
-        setTasksPendingBadge(
-          attentionMenuCountLocal(companyForBadge, profile.id ?? null)
-        );
-        return;
-      }
+      if (tasksPendingDisabled) return;
       void (async () => {
         try {
           const r = await fetch(

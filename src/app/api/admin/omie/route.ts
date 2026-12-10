@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { hasPermission } from "@/lib/utils/permissions";
 import { fetchActorProfile } from "@/lib/supabase/fetch-actor-profile";
 import { importarPedidosDaFabricacao } from "@/lib/omie/sync-service";
@@ -27,9 +26,6 @@ async function requireManager() {
 
 /** Mesma permissão do antigo "Importar PDFs" em /pedidos (gestor + PCP). */
 async function requireOmieImport() {
-  if (await hasServerLocalAuthCookie()) {
-    return { admin: createSupabaseAdminClient() };
-  }
 
   const supabase = await createServerSupabaseClient();
   const {

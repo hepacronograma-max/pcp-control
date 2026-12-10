@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useUser } from "@/lib/hooks/use-user";
 import { useEffectiveCompanyId } from "@/lib/hooks/use-effective-company";
-import { getOperatorLineIdsForLocalUser } from "@/lib/local-users";
 import type {
   OrderComercialThreadPatch,
   OrderWithItems,
@@ -20,7 +19,6 @@ import { toDateOnly, toQuantity } from "@/lib/utils/supabase-data";
 import { Button } from "@/components/ui/button";
 import { PageExportMenu } from "@/components/ui/page-export-menu";
 import { toast } from "sonner";
-import { shouldUseLocalServiceApi } from "@/lib/local-service-api";
 import {
   LIVE_PAGE_POLL_MS,
   liveGetInit,
@@ -75,20 +73,12 @@ export default function PedidosPage() {
   } = useEffectiveCompanyId(profile);
   const router = useRouter();
 
-  /** Modo local APENAS quando Supabase não está configurado. Com Supabase, sempre usa banco. */
-  const isLocal = !supabase;
-
   useEffect(() => {
     if (loading || !profile) return;
     /** extra_roles (ex.: PCP) mantém a lista de pedidos — mesmo recorte para todos. */
     if (hasPermission(profile, "viewOrders")) return;
     if (profile.role === "operator" || profile.role === "logistica") {
-      const lineIds = getOperatorLineIdsForLocalUser(profile.id);
-      if (lineIds.length > 0) {
-        router.replace(`/linha/${lineIds[0]}`);
-      } else {
-        router.replace("/");
-      }
+      router.replace("/");
     }
   }, [loading, profile, router]);
 
@@ -115,8 +105,6 @@ export default function PedidosPage() {
   );
   const [loadingData, setLoadingData] = useState(false);
   const [importingOmie, setImportingOmie] = useState(false);
-
-  const useApi = shouldUseLocalServiceApi(profile);
 
   const reloadOrders = useCallback(async (opts?: { silent?: boolean }) => {
     if (!profile || !effectiveCompanyId) return;
@@ -152,12 +140,9 @@ export default function PedidosPage() {
 
   useEffect(() => {
     if (!profile) return;
-    if (useApi && profile.company_id === "local-company" && !effectiveLoaded) {
-      return;
-    }
     if (!effectiveCompanyId) return;
     void reloadOrders();
-  }, [profile, effectiveCompanyId, effectiveLoaded, useApi, reloadOrders]);
+  }, [profile, effectiveCompanyId, effectiveLoaded, reloadOrders]);
 
   usePollWhenVisible(
     () => void reloadOrders({ silent: true }),
@@ -259,24 +244,7 @@ export default function PedidosPage() {
 
   async function handleUpdateOrderPcpDate(orderId: string, date: string | null) {
     const dateVal = toDateOnly(date);
-    if (useApi) {
-      const r = await postOrderItemsUpdate({
-        action: "pcp_deadline",
-        orderId,
-        pcp_deadline: date,
-      });
-      if (!r.ok) {
-        toast.error(r.error);
-        if (/pcp_deadline|column|does not exist/i.test(r.error)) {
-          toast.message(
-            "Execute no Supabase (SQL): ALTER TABLE order_items ADD COLUMN IF NOT EXISTS pcp_deadline date;",
-            { duration: 12000 }
-          );
-        }
-        return;
-      }
-      toast.success("Prazo PCP salvo.");
-    } else if (supabase) {
+    if (supabase) {
       const { error: oErr } = await supabase
         .from("orders")
         .update({ pcp_deadline: dateVal })
@@ -317,13 +285,7 @@ export default function PedidosPage() {
   }
 
   async function handleUpdateItemLine(itemId: string, lineId: string | null) {
-    if (useApi) {
-      const r = await postOrderItemsUpdate({ action: "line", itemId, lineId });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       await supabase.from("order_items").update({ line_id: lineId }).eq("id", itemId);
     } else return;
     updateOrdersState((prev) =>
@@ -344,18 +306,7 @@ export default function PedidosPage() {
   ) {
     const pcNum = data.pc_number;
     const pcDate = toDateOnly(data.pc_delivery_date);
-    if (useApi) {
-      const r = await postOrderItemsUpdate({
-        action: "pc",
-        itemId,
-        pc_number: pcNum,
-        pc_delivery_date: data.pc_delivery_date,
-      });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       await supabase
         .from("order_items")
         .update({
@@ -378,13 +329,7 @@ export default function PedidosPage() {
 
   async function handleUpdateItemQuantity(itemId: string, quantity: number) {
     const qty = toQuantity(quantity);
-    if (useApi) {
-      const r = await postOrderItemsUpdate({ action: "quantity", itemId, quantity });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       await supabase.from("order_items").update({ quantity: qty }).eq("id", itemId);
     } else return;
     updateOrdersState((prev) =>
@@ -398,17 +343,7 @@ export default function PedidosPage() {
   }
 
   async function handleUpdateItemProductCode(itemId: string, productCode: string) {
-    if (useApi) {
-      const r = await postOrderItemsUpdate({
-        action: "item_details",
-        itemId,
-        product_code: productCode,
-      });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       const code = productCode.trim();
       await supabase
         .from("order_items")
@@ -429,17 +364,7 @@ export default function PedidosPage() {
 
   async function handleUpdateItemDescription(itemId: string, description: string) {
     const desc = description.trim().slice(0, 500);
-    if (useApi) {
-      const r = await postOrderItemsUpdate({
-        action: "item_details",
-        itemId,
-        description: desc,
-      });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       await supabase
         .from("order_items")
         .update({ description: desc })
@@ -466,13 +391,7 @@ export default function PedidosPage() {
     if (data.order_number !== undefined) update.order_number = String(data.order_number).trim().slice(0, 50);
     if (data.client_name !== undefined) update.client_name = String(data.client_name).trim().slice(0, 255);
     if (Object.keys(update).length === 0) return;
-    if (useApi) {
-      const r = await postOrderItemsUpdate({ action: "order", orderId, ...data });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       await supabase.from("orders").update(update).eq("id", orderId);
     } else return;
     updateOrdersState((prev) =>
@@ -490,13 +409,7 @@ export default function PedidosPage() {
     ) {
       return;
     }
-    if (useApi) {
-      const r = await postOrderItemsUpdate({ action: "delete", orderId });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       await supabase.from("order_items").delete().eq("order_id", orderId);
       await supabase.from("orders").delete().eq("id", orderId);
     } else return;
@@ -517,13 +430,7 @@ export default function PedidosPage() {
       );
       return false;
     }
-    if (useApi) {
-      const r = await postOrderItemsUpdate({ action: "finish", orderId });
-      if (!r.ok) {
-        toast.error(r.error);
-        return false;
-      }
-    } else if (supabase) {
+    if (supabase) {
       let { error } = await supabase
         .from("orders")
         .update({ status: "finished", finished_at: nowIso })
@@ -568,13 +475,7 @@ export default function PedidosPage() {
     const order = orders.find((o) => o.id === orderId);
     if (!order || order.status !== "finished") return false;
 
-    if (useApi) {
-      const r = await postOrderItemsUpdate({ action: "unfinish", orderId });
-      if (!r.ok) {
-        toast.error(r.error);
-        return false;
-      }
-    } else if (supabase) {
+    if (supabase) {
       let { error } = await supabase
         .from("orders")
         .update({ status: "planning", finished_at: null })
@@ -669,13 +570,7 @@ export default function PedidosPage() {
 
     const nextStatus = itemStatusAfterReopenCompleted(item);
 
-    if (useApi) {
-      const r = await postOrderItemsUpdate({ action: "uncomplete", itemId });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-    } else if (supabase) {
+    if (supabase) {
       let patch: Record<string, unknown> = {
         status: nextStatus,
         completed_at: null,

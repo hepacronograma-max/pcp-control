@@ -1,4 +1,3 @@
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -28,8 +27,7 @@ function isUuid(s: string): boolean {
   );
 }
 
-async function resolveActorDisplayName(isLocalAuth: boolean): Promise<string> {
-  if (isLocalAuth) return "Administrador local";
+async function resolveActorDisplayName(): Promise<string> {
   const supabaseAuth = await createServerSupabaseClient();
   const {
     data: { user },
@@ -50,60 +48,33 @@ async function resolveActorDisplayName(isLocalAuth: boolean): Promise<string> {
 async function resolveCompanyId(
   supabase: SupabaseClient,
   request: NextRequest,
-  isLocalAuth: boolean,
   purchaseAccess: "read" | "write" = "write"
 ): Promise<{
   companyId: string | null;
   error: NextResponse | null;
 }> {
   const param = request.nextUrl.searchParams.get("companyId")?.trim() ?? "";
-  if (!isLocalAuth) {
-    const supabaseAuth = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabaseAuth.auth.getUser();
-    if (!user) {
-      return { companyId: null, error: NextResponse.json({ error: "not authenticated" }, { status: 401 }) };
-    }
-    const profile = await fetchActorProfile(supabase, user.id);
+  const supabaseAuth = await createServerSupabaseClient();
+  const {
+    data: { user },
+  } = await supabaseAuth.auth.getUser();
+  if (!user) {
+    return { companyId: null, error: NextResponse.json({ error: "not authenticated" }, { status: 401 }) };
+  }
+  const profile = await fetchActorProfile(supabase, user.id);
 
-    const canAccess = hasPermission(
-      profile,
-      purchaseAccess === "read" ? "viewCompras" : "editCompras"
-    );
-    if (!profile || !canAccess) {
-      return { companyId: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
-    }
+  const canAccess = hasPermission(
+    profile,
+    purchaseAccess === "read" ? "viewCompras" : "editCompras"
+  );
+  if (!profile || !canAccess) {
+    return { companyId: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
+  }
 
-    const isSuperAdmin = collectActorRoles(profile).includes("super_admin");
-    let ownCompanyId = profile.company_id;
-    if (!ownCompanyId || ownCompanyId === "local-company") {
-      ownCompanyId = await resolvePrimaryCompanyId(supabase);
-    }
-
-    let companyId: string | null = null;
-    if (param && isUuid(param)) {
-      const { data: row } = await supabase
-        .from("companies")
-        .select("id")
-        .eq("id", param)
-        .maybeSingle();
-      if (row?.id) {
-        if (!isSuperAdmin && param !== ownCompanyId && param !== profile.company_id) {
-          return { companyId: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
-        }
-        companyId = row.id;
-      }
-    }
-    if (!companyId) {
-      if (ownCompanyId) companyId = ownCompanyId;
-      else if (isSuperAdmin) {
-        companyId = await resolvePrimaryCompanyId(supabase);
-      } else {
-        return { companyId: null, error: NextResponse.json({ error: "no company" }, { status: 403 }) };
-      }
-    }
-    return { companyId, error: null };
+  const isSuperAdmin = collectActorRoles(profile).includes("super_admin");
+  let ownCompanyId = profile.company_id;
+  if (!ownCompanyId || ownCompanyId === "local-company") {
+    ownCompanyId = await resolvePrimaryCompanyId(supabase);
   }
 
   let companyId: string | null = null;
@@ -113,18 +84,23 @@ async function resolveCompanyId(
       .select("id")
       .eq("id", param)
       .maybeSingle();
-    if (row?.id) companyId = row.id;
+    if (row?.id) {
+      if (!isSuperAdmin && param !== ownCompanyId && param !== profile.company_id) {
+        return { companyId: null, error: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
+      }
+      companyId = row.id;
+    }
   }
-  if (!companyId) companyId = await resolvePrimaryCompanyId(supabase);
   if (!companyId) {
-    const { data: anyCompany } = await supabase
-      .from("companies")
-      .select("id")
-      .limit(1)
-      .maybeSingle();
-    companyId = anyCompany?.id ?? null;
+    if (ownCompanyId) companyId = ownCompanyId;
+    else if (isSuperAdmin) {
+      companyId = await resolvePrimaryCompanyId(supabase);
+    } else {
+      return { companyId: null, error: NextResponse.json({ error: "no company" }, { status: 403 }) };
+    }
   }
   return { companyId, error: null };
+
 }
 
 /**
@@ -133,12 +109,9 @@ async function resolveCompanyId(
  */
 export async function GET(request: NextRequest) {
   const supabase = createSupabaseAdminClient();
-  const isLocalAuth = await hasServerLocalAuthCookie();
-
   const { companyId, error } = await resolveCompanyId(
     supabase,
     request,
-    isLocalAuth,
     "read"
   );
   if (error) return error;
@@ -460,8 +433,6 @@ type MarkArrivedBody = {
  */
 export async function POST(request: NextRequest) {
   const supabase = createSupabaseAdminClient();
-  const isLocalAuth = await hasServerLocalAuthCookie();
-
   let body:
     | (CreateBody & { action?: string })
     | LinkBody
@@ -485,7 +456,6 @@ export async function POST(request: NextRequest) {
   const { companyId, error } = await resolveCompanyId(
     supabase,
     request,
-    isLocalAuth,
     isMarkArrived ? "read" : "write"
   );
   if (error) return error;
@@ -510,7 +480,7 @@ export async function POST(request: NextRequest) {
     }
     let actor = "PCP";
     try {
-      actor = await resolveActorDisplayName(isLocalAuth);
+      actor = await resolveActorDisplayName();
     } catch {
       actor = "PCP";
     }
@@ -772,12 +742,9 @@ export async function POST(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   const supabase = createSupabaseAdminClient();
-  const isLocalAuth = await hasServerLocalAuthCookie();
-
   const { companyId, error } = await resolveCompanyId(
     supabase,
-    request,
-    isLocalAuth
+    request
   );
   if (error) return error;
 

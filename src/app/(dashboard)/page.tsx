@@ -12,30 +12,6 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const hasLocalAuth =
-      typeof document !== "undefined" &&
-      document.cookie.split("; ").some((c) => c.startsWith("pcp-local-auth=1"));
-    if (hasLocalAuth) {
-      try {
-        const raw = window.localStorage.getItem("pcp-local-profile");
-        if (raw) {
-          const p = JSON.parse(raw) as {
-            role?: string;
-            company_id?: string | null;
-          };
-          setRole(p.role ?? "manager");
-          setCompanyId(p.company_id ?? "local-company");
-        } else {
-          setRole("manager");
-          setCompanyId("local-company");
-        }
-      } catch {
-        setRole("manager");
-        setCompanyId("local-company");
-      }
-      setLoading(false);
-      return;
-    }
 
     fetch("/api/me", { credentials: "include" })
       .then(async (r) => {

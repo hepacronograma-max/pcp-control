@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { resolvePrimaryCompanyId } from "@/lib/supabase/resolve-primary-company";
 import { validatePassword } from "@/lib/auth/password-policy";
 import type { Profile } from "@/lib/types/database";
 import {
@@ -278,70 +276,29 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const hasLocalAuth = await hasServerLocalAuthCookie();
-    const companyIdParam = request.nextUrl.searchParams.get("companyId");
 
     let companyId: string | null = null;
 
-    if (hasLocalAuth) {
-      const cid = String(companyIdParam ?? "").trim();
-      if (!cid || !isUuid(cid)) {
-        return NextResponse.json(
-          { error: "companyId obrigatório na URL" },
-          { status: 400 }
-        );
-      }
-      let primary = await resolvePrimaryCompanyId(supabaseAdmin);
-      if (!primary) {
-        const { data: anyCompany } = await supabaseAdmin
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        primary = anyCompany?.id ?? null;
-      }
-      if (primary && cid !== primary) {
-        return NextResponse.json(
-          { error: "Não permitido para esta empresa" },
-          { status: 403 }
-        );
-      }
-      if (!primary) {
-        const { data: row } = await supabaseAdmin
-          .from("companies")
-          .select("id")
-          .eq("id", cid)
-          .maybeSingle();
-        if (!row?.id) {
-          return NextResponse.json(
-            { error: "Empresa não encontrada" },
-            { status: 400 }
-          );
-        }
-      }
-      companyId = cid;
-    } else {
-      const supabase = await createServerSupabaseClient();
+    const supabase = await createServerSupabaseClient();
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
-      }
-
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("role, company_id")
-        .eq("id", user.id)
-        .single();
-
-      if (!profile || !canManageUsers(profile.role)) {
-        return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
-      }
-
-      companyId = profile.company_id as string;
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
     }
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("role, company_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!profile || !canManageUsers(profile.role)) {
+      return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
+    }
+
+    companyId = profile.company_id as string;
 
     if (!companyId || !isUuid(companyId)) {
       return NextResponse.json({ error: "Empresa inválida" }, { status: 400 });
@@ -410,70 +367,30 @@ export async function POST(request: NextRequest) {
       extraRoles?: unknown;
     };
 
-    const hasLocalAuth = await hasServerLocalAuthCookie();
+    const supabase = await createServerSupabaseClient();
 
-    if (hasLocalAuth) {
-      const cid = String(companyId ?? "").trim();
-      if (!cid || !isUuid(cid)) {
-        return NextResponse.json(
-          { success: false, error: "companyId inválido" },
-          { status: 400 }
-        );
-      }
-      let primary = await resolvePrimaryCompanyId(supabaseAdmin);
-      if (!primary) {
-        const { data: anyCompany } = await supabaseAdmin
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        primary = anyCompany?.id ?? null;
-      }
-      if (primary && cid !== primary) {
-        return NextResponse.json(
-          { success: false, error: "Não permitido para esta empresa" },
-          { status: 403 }
-        );
-      }
-      if (!primary) {
-        const { data: row } = await supabaseAdmin
-          .from("companies")
-          .select("id")
-          .eq("id", cid)
-          .maybeSingle();
-        if (!row?.id) {
-          return NextResponse.json(
-            { success: false, error: "Empresa não encontrada" },
-            { status: 400 }
-          );
-        }
-      }
-    } else {
-      const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ success: false, error: "Não autenticado" }, { status: 401 });
+    }
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        return NextResponse.json({ success: false, error: "Não autenticado" }, { status: 401 });
-      }
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("role, company_id")
+      .eq("id", user.id)
+      .single();
 
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("role, company_id")
-        .eq("id", user.id)
-        .single();
+    if (!profile || !canManageUsers(profile.role)) {
+      return NextResponse.json({ success: false, error: "Sem permissão" }, { status: 403 });
+    }
 
-      if (!profile || !canManageUsers(profile.role)) {
-        return NextResponse.json({ success: false, error: "Sem permissão" }, { status: 403 });
-      }
-
-      if (String(companyId ?? "").trim() !== String(profile.company_id ?? "").trim()) {
-        return NextResponse.json(
-          { success: false, error: "Empresa inválida" },
-          { status: 403 }
-        );
-      }
+    if (String(companyId ?? "").trim() !== String(profile.company_id ?? "").trim()) {
+      return NextResponse.json(
+        { success: false, error: "Empresa inválida" },
+        { status: 403 }
+      );
     }
 
     const companyIdResolved = String(companyId ?? "").trim();
@@ -729,42 +646,28 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const hasLocalAuth = await hasServerLocalAuthCookie();
-
     let callerCompanyId: string | null = null;
 
-    if (hasLocalAuth) {
-      callerCompanyId = await resolvePrimaryCompanyId(supabaseAdmin);
-      if (!callerCompanyId) {
-        const { data: anyCompany } = await supabaseAdmin
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        callerCompanyId = anyCompany?.id ?? null;
-      }
-    } else {
-      const supabase = await createServerSupabaseClient();
+    const supabase = await createServerSupabaseClient();
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        return NextResponse.json({ success: false, error: "Não autenticado" }, { status: 401 });
-      }
-
-      const { data: caller } = await supabase
-        .from("profiles")
-        .select("role, company_id")
-        .eq("id", user.id)
-        .single();
-
-      if (!caller || !canManageUsers(caller.role)) {
-        return NextResponse.json({ success: false, error: "Sem permissão" }, { status: 403 });
-      }
-
-      callerCompanyId = caller.company_id as string;
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ success: false, error: "Não autenticado" }, { status: 401 });
     }
+
+    const { data: caller } = await supabase
+      .from("profiles")
+      .select("role, company_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!caller || !canManageUsers(caller.role)) {
+      return NextResponse.json({ success: false, error: "Sem permissão" }, { status: 403 });
+    }
+
+    callerCompanyId = caller.company_id as string;
 
     const { data: targetProfile } = await supabaseAdmin
       .from("profiles")
@@ -930,31 +833,15 @@ export async function DELETE(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    let userId = String(searchParams.get("userId") ?? "").trim();
-    const emailParam = String(searchParams.get("email") ?? "").trim();
+    const userId = String(searchParams.get("userId") ?? "").trim();
 
-    const hasLocalAuth = await hasServerLocalAuthCookie();
-
-    if ((!userId || !isUuid(userId)) && emailParam && hasLocalAuth) {
-      const foundId = await findAuthUserIdByEmail(supabaseAdmin, emailParam);
-      if (!foundId) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "Nenhum usuário com este e-mail no Auth.",
-          },
-          { status: 404 }
-        );
-      }
-      userId = foundId;
-    }
 
     if (!userId || !isUuid(userId)) {
       return NextResponse.json(
         {
           success: false,
           error:
-            "Informe userId na URL ou, como administrador local, ?email= para remover alguém que não aparece na lista.",
+            "Informe userId na URL.",
         },
         { status: 400 }
       );
@@ -963,45 +850,33 @@ export async function DELETE(request: NextRequest) {
     let callerCompanyId: string | null = null;
     let callerUserId: string | null = null;
 
-    if (hasLocalAuth) {
-      callerCompanyId = await resolvePrimaryCompanyId(supabaseAdmin);
-      if (!callerCompanyId) {
-        const { data: anyCompany } = await supabaseAdmin
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        callerCompanyId = anyCompany?.id ?? null;
-      }
-    } else {
-      const supabase = await createServerSupabaseClient();
+    const supabase = await createServerSupabaseClient();
 
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        return NextResponse.json(
-          { success: false, error: "Não autenticado" },
-          { status: 401 }
-        );
-      }
-      callerUserId = user.id;
-
-      const { data: caller } = await supabase
-        .from("profiles")
-        .select("role, company_id")
-        .eq("id", user.id)
-        .single();
-
-      if (!caller || !canManageUsers(caller.role)) {
-        return NextResponse.json(
-          { success: false, error: "Sem permissão" },
-          { status: 403 }
-        );
-      }
-
-      callerCompanyId = caller.company_id as string;
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: "Não autenticado" },
+        { status: 401 }
+      );
     }
+    callerUserId = user.id;
+
+    const { data: caller } = await supabase
+      .from("profiles")
+      .select("role, company_id")
+      .eq("id", user.id)
+      .single();
+
+    if (!caller || !canManageUsers(caller.role)) {
+      return NextResponse.json(
+        { success: false, error: "Sem permissão" },
+        { status: 403 }
+      );
+    }
+
+    callerCompanyId = caller.company_id as string;
 
     if (callerUserId && userId === callerUserId) {
       return NextResponse.json(
@@ -1032,12 +907,12 @@ export async function DELETE(request: NextRequest) {
           { status: 403 }
         );
       }
-    } else if (!hasLocalAuth) {
+    } else {
       return NextResponse.json(
         {
           success: false,
           error:
-            "Este e-mail existe no Auth sem perfil. Exclua em Supabase → Authentication → Users ou use o login administrador local.",
+            "Este e-mail existe no Auth sem perfil. Exclua em Supabase → Authentication → Users.",
         },
         { status: 404 }
       );

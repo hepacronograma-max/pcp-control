@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { hasServerLocalAuthCookie } from "@/lib/server-local-auth";
 import { hasPermission } from "@/lib/utils/permissions";
 import { fetchActorProfile } from "@/lib/supabase/fetch-actor-profile";
 import { importarPedidosDeCompra } from "@/lib/omie/purchase-sync-service";
@@ -10,9 +9,6 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 async function requireComprasImport() {
-  if (await hasServerLocalAuthCookie()) {
-    return { admin: createSupabaseAdminClient() };
-  }
 
   const supabase = await createServerSupabaseClient();
   const {

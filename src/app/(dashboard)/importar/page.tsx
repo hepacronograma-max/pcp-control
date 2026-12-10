@@ -40,11 +40,6 @@ export default function ImportPage() {
     }
   }, [profileLoading, profile, router]);
 
-  // Tenta adicionar colunas de prazo ao carregar (se DATABASE_URL estiver configurado)
-  useEffect(() => {
-    fetch("/api/setup-delivery-columns", { method: "POST" }).catch(() => {});
-  }, []);
-
   const onDrop = useCallback((acceptedFiles: File[]) => {
     const pdfs = acceptedFiles.filter(
       (f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")
