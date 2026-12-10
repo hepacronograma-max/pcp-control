@@ -6,10 +6,11 @@ import { CQDashboard } from "@/components/cq/CQDashboard";
 import { hasPermission } from "@/lib/utils/permissions";
 import { ComprasDashboard } from "./compras-dashboard";
 import { ManagerDashboard } from "./manager-dashboard";
+import { TemposDashboard } from "./tempos-dashboard";
 
-type TabKey = "producao" | "compras" | "cq";
+type TabKey = "producao" | "tempos" | "compras" | "cq";
 
-/** Parâmetro de URL (?aba=compras|cq); ausente ou inválido = Produção */
+/** Parâmetro de URL (?aba=tempos|compras|cq); ausente ou inválido = Produção */
 const TAB_QUERY = "aba";
 
 interface DashboardMainTabsProps {
@@ -28,14 +29,16 @@ export function DashboardMainTabs({
   const actor = { role: userRole, extra_roles: extraRoles ?? [] };
   const canCompras = hasPermission(actor, "viewCompras");
   const canCQ = hasPermission(actor, "viewCQDashboard");
+  const canTempos = hasPermission(actor, "viewSettings");
 
   const tabFromUrl = searchParams.get(TAB_QUERY)?.toLowerCase();
 
   const activeTab: TabKey = useMemo(() => {
+    if (tabFromUrl === "tempos" && canTempos) return "tempos";
     if (tabFromUrl === "compras" && canCompras) return "compras";
     if (tabFromUrl === "cq" && canCQ) return "cq";
     return "producao";
-  }, [tabFromUrl, canCompras, canCQ]);
+  }, [tabFromUrl, canCompras, canCQ, canTempos]);
 
   const setTab = useCallback(
     (next: TabKey) => {
@@ -48,7 +51,7 @@ export function DashboardMainTabs({
     [router, searchParams]
   );
 
-  const showTabs = canCompras || canCQ;
+  const showTabs = canCompras || canCQ || canTempos;
 
   return (
     <div className="space-y-4">
@@ -71,6 +74,21 @@ export function DashboardMainTabs({
           >
             Produção
           </button>
+          {canTempos ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "tempos"}
+              className={`px-4 py-2.5 text-sm border-b-2 -mb-px transition-colors ${
+                activeTab === "tempos"
+                  ? "border-[#1B4F72] text-[#1B4F72] font-semibold"
+                  : "border-transparent text-slate-600 hover:text-slate-900"
+              }`}
+              onClick={() => setTab("tempos")}
+            >
+              Tempos
+            </button>
+          ) : null}
           {canCompras ? (
             <button
               type="button"
@@ -107,6 +125,9 @@ export function DashboardMainTabs({
       <div role="tabpanel" className="min-h-[200px]">
         {activeTab === "producao" ? (
           <ManagerDashboard companyId={companyId} />
+        ) : null}
+        {activeTab === "tempos" && canTempos ? (
+          <TemposDashboard companyId={companyId} />
         ) : null}
         {activeTab === "compras" && canCompras ? (
           <ComprasDashboard companyId={companyId} />
