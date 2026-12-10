@@ -19,7 +19,6 @@ type ItemRow = {
   almox_supplied_auto: boolean | null;
   production_started_at: string | null;
   completed_at: string | null;
-  production_line: { name: string | null } | { name: string | null }[] | null;
   order: { company_id: string; finished_at: string | null } | { company_id: string; finished_at: string | null }[] | null;
 };
 
@@ -60,11 +59,21 @@ export async function GET(request: NextRequest) {
 
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
 
+  // Nomes das linhas à parte: embutir production_lines na consulta de itens falha
+  // ("more than one relationship was found for order_items and production_lines").
+  const { data: linhas } = await supabase
+    .from("production_lines")
+    .select("id, name")
+    .eq("company_id", companyId);
+  const nomeLinha = new Map<string, string>(
+    (linhas ?? []).map((l) => [l.id as string, (l.name as string) ?? ""])
+  );
+
   const { data: rows, error: itemsErr } = await selectAllPages<ItemRow>((from, to) =>
     supabase
       .from("order_items")
       .select(
-        "id, order_id, line_id, created_at, almox_supplied_at, almox_supplied_auto, production_started_at, completed_at, production_line:production_lines(name), order:orders!inner(company_id, finished_at)"
+        "id, order_id, line_id, created_at, almox_supplied_at, almox_supplied_auto, production_started_at, completed_at, order:orders!inner(company_id, finished_at)"
       )
       .eq("order.company_id", companyId)
       .not("completed_at", "is", null)
@@ -102,7 +111,7 @@ export async function GET(request: NextRequest) {
     item_id: r.id,
     order_id: r.order_id,
     line_id: r.line_id,
-    line_name: one(r.production_line)?.name ?? null,
+    line_name: r.line_id ? nomeLinha.get(r.line_id) ?? null : null,
     created_at: r.created_at,
     almox_supplied_at: r.almox_supplied_at,
     almox_supplied_auto: r.almox_supplied_auto,
