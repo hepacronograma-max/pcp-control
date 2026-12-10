@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
+import * as Sentry from "@sentry/nextjs";
 
 /**
  * Tela amigável para erros inesperados (em vez da tela técnica do Next.js).
@@ -16,6 +17,7 @@ export default function ErrorPage({
 }) {
   useEffect(() => {
     console.error("[PCP Control] erro não tratado:", error);
+    Sentry.captureException(error);
   }, [error]);
 
   return (

@@ -6,36 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { allowLocalAuthClient } from "@/lib/allow-local-auth";
 
-function findLocalUser(email: string, password: string) {
-  try {
-    const raw = window.localStorage.getItem("pcp-local-users");
-    if (!raw) return null;
-    const users = JSON.parse(raw) as Array<{
-      email: string;
-      password: string;
-      is_active?: boolean;
-      id: string;
-      company_id: string;
-      full_name: string;
-      role: string;
-      created_at: string;
-      updated_at: string;
-    }>;
-    for (const u of users) {
-      if (
-        u.email.toLowerCase() === email.toLowerCase() &&
-        u.password === password &&
-        u.is_active !== false
-      ) {
-        return u;
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  return null;
-}
-
 function setLocalProfile(user: {
   id: string;
   company_id: string;
@@ -92,16 +62,6 @@ export function LoginForm() {
       const localOk = allowLocalAuthClient();
 
       if (localOk) {
-        const localUser = findLocalUser(email, password);
-        if (localUser) {
-          setLocalProfile({
-            ...localUser,
-            is_active: localUser.is_active !== false,
-          });
-          window.location.href = "/entrar";
-          return;
-        }
-
         const devRes = await fetch("/api/auth/local-login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -129,7 +89,7 @@ export function LoginForm() {
       if (!supabase) {
         setErrorMsg(
           localOk
-            ? "Supabase não configurado. Defina PCP_LOCAL_DEV_EMAIL e PCP_LOCAL_DEV_PASSWORD no .env.local ou use usuário do localStorage."
+            ? "Supabase não configurado. Defina PCP_LOCAL_DEV_EMAIL e PCP_LOCAL_DEV_PASSWORD no .env.local."
             : "Supabase não configurado. Configure as variáveis de ambiente."
         );
         setLoading(false);
@@ -215,8 +175,8 @@ export function LoginForm() {
         {showLocalHint ? (
           <>
             <strong>Desenvolvimento (localhost):</strong> use credenciais em{" "}
-            <code className="text-[10px]">PCP_LOCAL_DEV_*</code> no servidor ou
-            usuários do modo demo no navegador.
+            <code className="text-[10px]">PCP_LOCAL_DEV_*</code> no
+            .env.local.
             <br />
           </>
         ) : null}
