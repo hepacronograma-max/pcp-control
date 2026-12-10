@@ -47,7 +47,7 @@ src/
   app/api/           rotas do servidor (validam sessão e papel do usuário)
   components/        componentes de tela
   lib/               regras de negócio (omie, motor-vazao, certificado, packaging…)
-  middleware.ts      exige login em todas as páginas, exceto as de acesso
+  proxy.ts           exige login em todas as páginas, exceto as de acesso
 supabase/
   migrations/        mudanças de banco versionadas (AAAAMMDD_descricao.sql)
   legacy/            SQL histórico — NÃO reexecutar (ver README da pasta)

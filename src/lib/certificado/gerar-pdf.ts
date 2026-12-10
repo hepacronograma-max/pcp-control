@@ -223,7 +223,7 @@ export async function enhanceAssinaturaDataUrl(
       };
     } else {
       const spec = ["@napi-rs", "canvas"].join("/");
-      const mod = (await import(spec)) as {
+      const mod = (await import(/* turbopackIgnore: true */ spec)) as {
         loadImage: (buf: Buffer) => Promise<ImgLike>;
         createCanvas: (w: number, h: number) => CanvasLike;
       };

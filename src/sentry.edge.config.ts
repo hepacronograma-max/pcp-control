@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 
-/** Monitoramento de erros no middleware (runtime edge). */
+/** Monitoramento de erros em código no runtime edge (se houver). */
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
 Sentry.init({

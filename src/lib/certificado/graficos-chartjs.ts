@@ -87,7 +87,7 @@ async function createCanvasCtx(
 
   try {
     const spec = ["@napi-rs", "canvas"].join("/");
-    const mod = (await import(spec)) as {
+    const mod = (await import(/* turbopackIgnore: true */ spec)) as {
       createCanvas: (
         width: number,
         height: number
