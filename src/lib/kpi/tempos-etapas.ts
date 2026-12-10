@@ -2,7 +2,7 @@
  * Indicadores de tempo por etapa (painel "Tempos" do Dashboard).
  *
  * Usa só datas que o sistema já grava pelas ações do dia a dia:
- *   entrada do item (created_at) → abastecido (almox_supplied_at, só quando marcado
+ *   entrada (data em que o pedido entrou no PCP, orders.created_at) → abastecido (almox_supplied_at, só quando marcado
  *   de verdade, não automático) → início real (▶, production_started_at) →
  *   fim real (✓, completed_at) → pedido finalizado pelo PCP (orders.finished_at)
  *   → faturado (shipping_lists.invoiced_at).
