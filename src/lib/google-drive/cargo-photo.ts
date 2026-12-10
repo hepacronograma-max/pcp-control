@@ -28,7 +28,7 @@ function loadServiceAccount(): ServiceAccount {
     "google-drive-service-account.json";
   const abs = path.isAbsolute(file)
     ? file
-    : path.join(process.cwd(), file);
+    : path.join(/* turbopackIgnore: true */ process.cwd(), file);
   if (!existsSync(abs)) {
     throw new Error(
       "Falta google-drive-service-account.json (ou GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON na Vercel)."

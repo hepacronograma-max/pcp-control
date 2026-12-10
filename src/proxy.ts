@@ -11,7 +11,7 @@ function isPublicAuthPath(pathname: string): boolean {
   );
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   /**
    * Rotas /api/* validam sessão e permissão dentro de cada rota
    * (getUser / requirePermission / assert*Access / segredo do cron).
