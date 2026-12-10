@@ -443,6 +443,49 @@ export default function LinePage() {
     setRefreshKey((k) => k + 1);
   }
 
+  /** Botão ▶: grava o início REAL da produção do item (indicadores de tempo). */
+  async function handleStart(itemId: string) {
+    if (!profile || !supabase) return;
+    const it = items.find((i) => i.id === itemId);
+    if (!it || it.production_started_at) return;
+    if (!window.confirm("Iniciar a produção deste item agora?")) return;
+    const { error } = await supabase
+      .from("order_items")
+      .update({
+        production_started_at: new Date().toISOString(),
+        production_started_by: profile.id,
+      })
+      .eq("id", itemId);
+    if (error) {
+      toast.error(
+        /production_started|schema cache|column/i.test(error.message)
+          ? "O banco ainda não tem o campo de início. Avise o administrador."
+          : error.message || "Não foi possível iniciar."
+      );
+      return;
+    }
+    toast.success("Produção iniciada.");
+    setRefreshKey((k) => k + 1);
+  }
+
+  /** Botão ✕: desfaz um ▶ clicado por engano (limpa o início real). */
+  async function handleCancelStart(itemId: string) {
+    if (!profile || !supabase) return;
+    const it = items.find((i) => i.id === itemId);
+    if (!it?.production_started_at || it.status === "completed") return;
+    if (!window.confirm("Cancelar o início da produção deste item?")) return;
+    const { error } = await supabase
+      .from("order_items")
+      .update({ production_started_at: null, production_started_by: null })
+      .eq("id", itemId);
+    if (error) {
+      toast.error(error.message || "Não foi possível cancelar o início.");
+      return;
+    }
+    toast.success("Início cancelado.");
+    setRefreshKey((k) => k + 1);
+  }
+
   async function handleComplete(itemId: string) {
     const it = items.find((i) => i.id === itemId);
     const pcp =
@@ -820,6 +863,8 @@ export default function LinePage() {
                 onChangeDate={handleChangeDate}
                 onChangeNotes={handleChangeNotes}
                 onComplete={handleComplete}
+                onStart={handleStart}
+                onCancelStart={handleCancelStart}
                 onReopenCompleted={
                   profile && hasPermission(profile, "finishOrders")
                     ? handleReopenCompleted

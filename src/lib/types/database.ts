@@ -102,6 +102,9 @@ export interface OrderItem {
   status: ItemStatus;
   completed_at: string | null;
   completed_by: string | null;
+  /** Início REAL da produção (botão Iniciar na Linha). Fim real = completed_at. */
+  production_started_at?: string | null;
+  production_started_by?: string | null;
   notes: string | null;
   supplied_at: string | null;
   /** Abastecido/separado no painel Almoxarifado (timestamp). */

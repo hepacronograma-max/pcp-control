@@ -225,6 +225,10 @@ interface LineTableProps {
   ) => void;
   onChangeNotes: (itemId: string, value: string) => void;
   onComplete: (itemId: string) => void;
+  /** Botão ▶ "Iniciar produção" (grava o início real). Não usado no Almoxarifado. */
+  onStart?: (itemId: string) => void;
+  /** Botão ✕ ao lado do ✓: desfaz um ▶ clicado por engano. */
+  onCancelStart?: (itemId: string) => void;
   /** Desfazer conclusão do item (PCP/gestão). */
   onReopenCompleted?: (itemId: string) => void;
   isAlmoxarifado?: boolean;
@@ -258,6 +262,8 @@ export function LineTable({
   onChangeDate,
   onChangeNotes,
   onComplete,
+  onStart,
+  onCancelStart,
   onReopenCompleted,
   isAlmoxarifado,
   allLines,
@@ -1022,23 +1028,50 @@ export function LineTable({
                   >
                     ↺
                   </button>
+                ) : item.status !== "completed" &&
+                  onStart &&
+                  !isAlmoxarifado &&
+                  !item.production_started_at ? (
+                  <button
+                    type="button"
+                    onClick={() => onStart(item.id)}
+                    className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-sky-400 bg-white text-[10px] leading-none text-sky-700 hover:bg-sky-50 touch-manipulation"
+                    title="Iniciar produção deste item (grava o horário de início)"
+                  >
+                    ▶
+                  </button>
                 ) : item.status !== "completed" ? (
+                  <span className="inline-flex items-center gap-0.5">
                   <button
                     type="button"
                     onClick={() => handleComplete(item.id)}
-                    className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border text-[10px] leading-none touch-manipulation ${
+                    className={`inline-flex h-5 ${item.production_started_at ? "w-4" : "w-5"} shrink-0 items-center justify-center rounded border text-[10px] leading-none touch-manipulation ${
                       isOverdue
                         ? "border-red-300 text-red-700 hover:bg-red-100"
                         : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-                    }`}
+                    } ${item.production_started_at ? "bg-sky-100" : ""}`}
                     title={
-                      isOverdue
+                      (item.production_started_at
+                        ? `Em produção desde ${formatStartedAt(item.production_started_at)} — `
+                        : "") +
+                      (isOverdue
                         ? `${overdueHint} — Marcar como concluído`
-                        : "Marcar como concluído"
+                        : "Marcar como concluído")
                     }
                   >
                     ✓
                   </button>
+                  {item.production_started_at && onCancelStart && !isAlmoxarifado ? (
+                    <button
+                      type="button"
+                      onClick={() => onCancelStart(item.id)}
+                      className="inline-flex h-5 w-3.5 shrink-0 items-center justify-center rounded border border-slate-300 bg-white text-[9px] leading-none text-slate-500 hover:bg-slate-100 touch-manipulation"
+                      title="Cancelar início (clicou ▶ por engano)"
+                    >
+                      ✕
+                    </button>
+                  ) : null}
+                  </span>
                 ) : (
                   <span
                     className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-[10px] text-emerald-700"
@@ -1054,6 +1087,14 @@ export function LineTable({
       </div>
     </div>
   );
+}
+
+/** "10/12 14:05" no fuso do navegador. */
+function formatStartedAt(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function HeaderCell({
