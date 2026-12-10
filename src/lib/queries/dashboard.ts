@@ -16,6 +16,20 @@ export async function getDashboardData(companyId: string) {
 
   // Queries independentes em paralelo. As que dependem de `allOrders`
   // (itemsForDelayed) são aguardadas depois.
+  /**
+   * Nomes das linhas por id. Não embutimos production_lines na consulta de itens:
+   * o banco tem mais de uma ligação entre order_items e production_lines e o
+   * Supabase recusa a consulta ("more than one relationship"), zerando os
+   * indicadores por linha.
+   */
+  const { data: linesForNames } = await supabase
+    .from("production_lines")
+    .select("id, name")
+    .eq("company_id", companyId);
+  const lineNameById = new Map<string, string>(
+    (linesForNames ?? []).map((l) => [l.id as string, (l.name as string) ?? ""])
+  );
+
   const [ordersRes, lineItemsRes, scheduledItemsRes, todayItemsRes] =
     await Promise.all([
       selectAllPages((from, to) =>
@@ -32,7 +46,7 @@ export async function getDashboardData(companyId: string) {
         supabase
           .from("order_items")
           .select(
-            `production_start, production_end, line_id, production_line:production_lines(name), orders!inner(company_id)`
+            `production_start, production_end, line_id, orders!inner(company_id)`
           )
           .eq("orders.company_id", companyId)
           .not("production_start", "is", null)
@@ -54,7 +68,7 @@ export async function getDashboardData(companyId: string) {
       supabase
         .from("order_items")
         .select(
-          `id, line_id, production_start, production_end, production_line:production_lines(name), orders!inner(company_id)`
+          `id, line_id, production_start, production_end, orders!inner(company_id)`
         )
         .eq("orders.company_id", companyId)
         .neq("status", "completed")
@@ -154,7 +168,7 @@ export async function getDashboardData(companyId: string) {
     if (!item.line_id || !item.production_start || !item.production_end) return;
     if (!lineStats[item.line_id]) {
       lineStats[item.line_id] = {
-        name: (item.production_line as any)?.name || "Desconhecida",
+        name: lineNameById.get(item.line_id) || "Desconhecida",
         days: [],
       };
     }
@@ -186,7 +200,7 @@ export async function getDashboardData(companyId: string) {
     const { data: oiForLead } = await selectInChunks(finIds, (ids, from, to) =>
       supabase
         .from("order_items")
-        .select("order_id, line_id, production_line:production_lines(name)")
+        .select("order_id, line_id")
         .in("order_id", ids)
         .order("id")
         .range(from, to)
@@ -212,7 +226,7 @@ export async function getDashboardData(companyId: string) {
       if (lead === undefined) continue;
       if (!acc[row.line_id]) {
         acc[row.line_id] = {
-          name: (row.production_line as { name?: string } | null)?.name || "",
+          name: lineNameById.get(row.line_id) || "",
           days: [],
         };
       }
@@ -375,7 +389,7 @@ export async function getDashboardData(companyId: string) {
     if (start <= todayDate && end >= todayDate) {
       if (!itemsByLine[item.line_id]) {
         itemsByLine[item.line_id] = {
-          name: (item.production_line as any)?.name || "",
+          name: lineNameById.get(item.line_id) || "",
           count: 0,
         };
       }
