@@ -830,7 +830,9 @@ export default function FaturamentoPage() {
           {stationOf(openRow) === "ready_to_invoice" && openRow.hasOmieLink ? (
             <p className="text-[11px] text-slate-500">
               Este pedido veio do Omie. Quando a nota for emitida lá, ele passa
-              sozinho para Faturado. Se acabou de faturar, use Atualizar do Omie.
+              sozinho para Faturado (o sistema consulta o Omie a cada 15 minutos
+              em horário comercial). Se acabou de faturar e tem pressa, use
+              Atualizar do Omie.
             </p>
           ) : null}
           {stationOf(openRow) === "ready_to_invoice" && !openRow.hasOmieLink ? (
