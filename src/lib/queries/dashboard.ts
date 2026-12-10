@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { selectAllPages, selectInChunks } from "@/lib/supabase/select-in-chunks";
 import { productionLineIsAlmoxarifado } from "@/lib/supabase/sync-almoxarifado-on-program";
 import {
   addLocalCalendarDays,
@@ -17,20 +18,28 @@ export async function getDashboardData(companyId: string) {
   // (itemsForDelayed) são aguardadas depois.
   const [ordersRes, lineItemsRes, scheduledItemsRes, todayItemsRes] =
     await Promise.all([
-      supabase
-        .from("orders")
-        .select(
-          "id, delivery_deadline, pcp_deadline, production_deadline, status, created_at, finished_at"
-        )
-        .eq("company_id", companyId),
-      supabase
-        .from("order_items")
-        .select(
-          `production_start, production_end, line_id, production_line:production_lines(name), orders!inner(company_id)`
-        )
-        .eq("orders.company_id", companyId)
-        .not("production_start", "is", null)
-        .not("production_end", "is", null),
+      selectAllPages((from, to) =>
+        supabase
+          .from("orders")
+          .select(
+            "id, delivery_deadline, pcp_deadline, production_deadline, status, created_at, finished_at"
+          )
+          .eq("company_id", companyId)
+          .order("id")
+          .range(from, to)
+      ),
+      selectAllPages((from, to) =>
+        supabase
+          .from("order_items")
+          .select(
+            `production_start, production_end, line_id, production_line:production_lines(name), orders!inner(company_id)`
+          )
+          .eq("orders.company_id", companyId)
+          .not("production_start", "is", null)
+          .not("production_end", "is", null)
+          .order("id")
+          .range(from, to)
+      ),
       (() => {
         const next30 = new Date();
         next30.setDate(next30.getDate() + 30);
@@ -67,10 +76,14 @@ export async function getDashboardData(companyId: string) {
 
   let delayedCount = 0;
   if (openOrderIds.length > 0) {
-    const { data: openItems } = await supabase
-      .from("order_items")
-      .select("order_id, status, production_end")
-      .in("order_id", openOrderIds);
+    const { data: openItems } = await selectInChunks(openOrderIds, (ids, from, to) =>
+      supabase
+        .from("order_items")
+        .select("order_id, status, production_end")
+        .in("order_id", ids)
+        .order("id")
+        .range(from, to)
+    );
 
     const byOrder = new Map<string, { status: string; production_end: string | null }[]>();
     for (const it of openItems ?? []) {
@@ -170,10 +183,14 @@ export async function getDashboardData(companyId: string) {
   }[] = [];
   if (finishedRecent.length > 0) {
     const finIds = finishedRecent.map((o) => o.id);
-    const { data: oiForLead } = await supabase
-      .from("order_items")
-      .select("order_id, line_id, production_line:production_lines(name)")
-      .in("order_id", finIds);
+    const { data: oiForLead } = await selectInChunks(finIds, (ids, from, to) =>
+      supabase
+        .from("order_items")
+        .select("order_id, line_id, production_line:production_lines(name)")
+        .in("order_id", ids)
+        .order("id")
+        .range(from, to)
+    );
     const orderToLead = new Map(
       finishedRecent.map((o) => {
         const lead = Math.ceil(

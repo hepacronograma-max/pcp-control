@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { selectInChunks } from "@/lib/supabase/select-in-chunks";
 import { fetchOperatorLineIdsForUserId } from "@/lib/supabase/fetch-operator-line-ids";
 import {
   orderAppliesToDashboardDelayKpi,
@@ -80,12 +81,16 @@ export async function GET() {
   >();
 
   if (orderIdList.length > 0) {
-    const { data: orderRows } = await supabase
-      .from("orders")
-      .select(
-        "id, order_number, client_name, delivery_deadline, pcp_deadline, status"
-      )
-      .in("id", orderIdList);
+    const { data: orderRows } = await selectInChunks(orderIdList, (ids, from, to) =>
+      supabase
+        .from("orders")
+        .select(
+          "id, order_number, client_name, delivery_deadline, pcp_deadline, status"
+        )
+        .in("id", ids)
+        .order("id")
+        .range(from, to)
+    );
     for (const o of orderRows ?? []) orderById.set(o.id, o);
   }
 
@@ -95,10 +100,14 @@ export async function GET() {
     { line_id: string | null; status: string; production_end: string | null }[]
   >();
   if (orderIdList.length > 0) {
-    const { data: allOrderItems } = await supabase
-      .from("order_items")
-      .select("order_id, line_id, status, production_end")
-      .in("order_id", orderIdList);
+    const { data: allOrderItems } = await selectInChunks(orderIdList, (ids, from, to) =>
+      supabase
+        .from("order_items")
+        .select("order_id, line_id, status, production_end")
+        .in("order_id", ids)
+        .order("id")
+        .range(from, to)
+    );
     for (const it of allOrderItems ?? []) {
       if (!it.order_id) continue;
       const list = itemsByOrderFull.get(it.order_id) ?? [];
