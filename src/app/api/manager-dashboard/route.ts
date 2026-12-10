@@ -1,5 +1,6 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/lib/queries/dashboard";
+import { selectAllPages, selectInChunks } from "@/lib/supabase/select-in-chunks";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -46,12 +47,16 @@ async function getManagerDashboardExtras(
   // Busca todos os pedidos da empresa (inclui finalizados para referência do
   // `chartByStatus` de itens; itens de pedidos finalizados entram como
   // "Concluídos" se estiverem completos).
-  const { data: orders } = await supabase
-    .from("orders")
-    .select(
-      "id, order_number, client_name, delivery_deadline, pcp_deadline, status"
-    )
-    .eq("company_id", companyId);
+  const { data: orders } = await selectAllPages((from, to) =>
+    supabase
+      .from("orders")
+      .select(
+        "id, order_number, client_name, delivery_deadline, pcp_deadline, status"
+      )
+      .eq("company_id", companyId)
+      .order("id")
+      .range(from, to)
+  );
 
   const orderList = orders ?? [];
   const orderIds = orderList.map((o) => o.id);
@@ -72,10 +77,20 @@ async function getManagerDashboardExtras(
   const delayedOrderIds = new Set<string>();
 
   if (orderIds.length > 0) {
-    const { data: items } = await supabase
-      .from("order_items")
-      .select("id, status, line_id, order_id, production_end")
-      .in("order_id", orderIds);
+    // Em pedaços: com centenas de pedidos a lista não cabe numa consulta só.
+    const { data: items, error: itemsErr } = await selectInChunks(
+      orderIds,
+      (ids, from, to) =>
+        supabase
+          .from("order_items")
+          .select("id, status, line_id, order_id, production_end")
+          .in("order_id", ids)
+          .order("id")
+          .range(from, to)
+    );
+    if (itemsErr) {
+      console.error("[manager-dashboard] itens:", itemsErr.message);
+    }
 
     const byOrder: Record<string, { status: string; production_end: string | null }[]> = {};
     for (const it of items ?? []) {

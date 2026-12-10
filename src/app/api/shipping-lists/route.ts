@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertPackagingCompanyAccess } from "@/lib/packaging/access";
+import { selectInChunks } from "@/lib/supabase/select-in-chunks";
 import {
   isShippingListsMissing,
   loadShippingList,
@@ -72,14 +73,23 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: true, lists: [], tableMissing });
   }
 
-  const { data: orders } = await gate.admin
-    .from("orders")
-    .select("id, order_number, client_name, status, finished_at")
-    .in("id", orderIds);
-  const { data: items } = await gate.admin
-    .from("order_items")
-    .select("id, order_id, description, product_code, quantity")
-    .in("order_id", orderIds);
+  // Em pedaços: com muitos pedidos a lista não cabe numa consulta só.
+  const { data: orders } = await selectInChunks(orderIds, (ids, from, to) =>
+    gate.admin
+      .from("orders")
+      .select("id, order_number, client_name, status, finished_at")
+      .in("id", ids)
+      .order("id")
+      .range(from, to)
+  );
+  const { data: items } = await selectInChunks(orderIds, (ids, from, to) =>
+    gate.admin
+      .from("order_items")
+      .select("id, order_id, description, product_code, quantity")
+      .in("order_id", ids)
+      .order("id")
+      .range(from, to)
+  );
   const boxIds = [...new Set(vols.map((v) => v.box_id).filter(Boolean))];
   const { data: boxes } =
     boxIds.length > 0
@@ -135,11 +145,15 @@ export async function GET(request: NextRequest) {
 
   const { data: listRows } = tableMissing
     ? { data: [] as ShippingList[] }
-    : await gate.admin
-        .from("shipping_lists")
-        .select("*")
-        .eq("company_id", companyId)
-        .in("order_id", orderIds);
+    : await selectInChunks(orderIds, (ids, from, to) =>
+        gate.admin
+          .from("shipping_lists")
+          .select("*")
+          .eq("company_id", companyId)
+          .in("order_id", ids)
+          .order("id")
+          .range(from, to)
+      );
   const listByOrder = new Map(
     ((listRows ?? []) as ShippingList[]).map((row) => [row.order_id, row])
   );
