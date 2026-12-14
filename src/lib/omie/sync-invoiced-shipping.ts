@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { OmieClient } from "./client";
 import { extractOmieNfeNumber, isOmiePedidoFaturado } from "./invoiced-detect";
-import { markShippingListInvoiced } from "@/lib/packaging/shipping-list";
+import { ensureOpenShippingList, markShippingListInvoiced } from "@/lib/packaging/shipping-list";
+import { selectAllPages, selectInChunks } from "@/lib/supabase/select-in-chunks";
 
 /**
  * Limite por clique. O Omie tem throttle de 1 consulta/s; o prazo abaixo
@@ -63,31 +64,84 @@ export async function syncOmieInvoicedShippingLists(
     nfe_number?: string | null;
   };
 
-  const withNfe = await admin
-    .from("shipping_lists")
-    .select("id, order_id, status, finalized_at, invoiced_at, nfe_number")
-    .eq("company_id", companyId)
-    .not("finalized_at", "is", null);
+  /*
+   * Mesma regra da tela Faturamento: entram os pedidos com volumes de embalagem
+   * e "Liberado para faturar" = pedido FINALIZADO PELO PCP (orders.status =
+   * "finished"), com ou sem lista de embarque. Antes, a consulta exigia
+   * shipping_lists.finalized_at, que só é gravado quando o pedido é finalizado
+   * pela API — finalizando pela tela ele ficava vazio, e nenhum pedido era
+   * conferido no Omie ("Nenhum pedido Omie pendente" com dezenas liberados).
+   */
+  const { data: vols, error: volErr } = await selectAllPages<{ order_id: string }>(
+    (from, to) =>
+      admin
+        .from("packaging_volumes")
+        .select("order_id")
+        .eq("company_id", companyId)
+        .order("id")
+        .range(from, to)
+  );
+  if (volErr) {
+    report.errors.push(volErr.message);
+    return report;
+  }
+  const comVolumes = [...new Set(vols.map((v) => v.order_id).filter(Boolean))];
+  const { data: finishedOrders, error: ordErr } = await selectInChunks<{ id: string }>(
+    comVolumes,
+    (ids, from, to) =>
+      admin
+        .from("orders")
+        .select("id")
+        .in("id", ids)
+        .eq("status", "finished")
+        .order("id")
+        .range(from, to)
+  );
+  if (ordErr) {
+    report.errors.push(ordErr.message);
+    return report;
+  }
+  const finishedIds = finishedOrders.map((o) => o.id);
 
-  let released: ListRow[] = [];
-  if (withNfe.error && /nfe_number|schema cache|column|does not exist/i.test(withNfe.error.message)) {
-    const legacy = await admin
+  let lists: ListRow[] = [];
+  const withNfe = await selectInChunks<ListRow>(finishedIds, (ids, from, to) =>
+    admin
       .from("shipping_lists")
-      .select("id, order_id, status, finalized_at, invoiced_at")
-      .eq("company_id", companyId)
-      .is("invoiced_at", null)
-      .not("finalized_at", "is", null);
+      .select("id, order_id, status, finalized_at, invoiced_at, nfe_number")
+      .in("order_id", ids)
+      .order("id")
+      .range(from, to)
+  );
+  if (withNfe.error && /nfe_number|schema cache|column|does not exist/i.test(withNfe.error.message)) {
+    const legacy = await selectInChunks<ListRow>(finishedIds, (ids, from, to) =>
+      admin
+        .from("shipping_lists")
+        .select("id, order_id, status, finalized_at, invoiced_at")
+        .in("order_id", ids)
+        .order("id")
+        .range(from, to)
+    );
     if (legacy.error) {
       report.errors.push(legacy.error.message);
       return report;
     }
-    released = (legacy.data ?? []) as ListRow[];
+    lists = legacy.data;
   } else if (withNfe.error) {
     report.errors.push(withNfe.error.message);
     return report;
   } else {
-    released = (withNfe.data ?? []) as ListRow[];
+    lists = withNfe.data;
   }
+
+  // Pedido finalizado ainda sem lista de embarque também precisa ser conferido.
+  const listByOrder = new Map(lists.map((l) => [l.order_id, l]));
+  const semLista = new Set<string>();
+  const released: ListRow[] = finishedIds.map((id) => {
+    const l = listByOrder.get(id);
+    if (l) return l;
+    semLista.add(id);
+    return { id: "", order_id: id, status: null, finalized_at: null, invoiced_at: null, nfe_number: null };
+  });
 
   const now = Date.now();
   // Prioridade 1: ainda não faturado. Prioridade 2: faturado recente sem nº da NF.
@@ -216,6 +270,7 @@ export async function syncOmieInvoicedShippingLists(
       const nfeNumber = extractOmieNfeNumber(status);
       const before = pendingByOrder.get(orderId);
       const wasInvoiced = Boolean(before?.invoiced_at);
+      if (semLista.has(orderId)) await ensureOpenShippingList(admin, companyId, orderId);
       const marked = await markShippingListInvoiced(admin, orderId, { nfeNumber });
       if (!marked.ok) {
         report.errors.push(`${numberOf(orderId)}: ${marked.error}`);
