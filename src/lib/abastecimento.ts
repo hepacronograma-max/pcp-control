@@ -20,12 +20,13 @@ export function itemBelongsOnAbastecimentoBoard(input: {
   itemStatus: string | null | undefined;
   notes?: string | null;
 }): boolean {
-  if (!input.line) return false;
-  if (productionLineIsAlmoxarifado(input.line)) return false;
-  if (productionLineNameIsStandaloneLogistica(input.line.name)) return false;
   if (parseAlmoxSourceItemId(input.notes)) return false;
   if (input.orderStatus === "finished") return false;
   if (input.itemStatus === "completed") return false;
+  /** Sem linha definida ainda: aparece como "Sem linha" (tudo que falta produzir). */
+  if (!input.line) return true;
+  if (productionLineIsAlmoxarifado(input.line)) return false;
+  if (productionLineNameIsStandaloneLogistica(input.line.name)) return false;
   return true;
 }
 

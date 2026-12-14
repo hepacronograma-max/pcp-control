@@ -13,6 +13,10 @@ import {
 import { hasPermission } from "@/lib/utils/permissions";
 import { isUuid } from "@/lib/utils/is-uuid";
 import { toDateOnly } from "@/lib/utils/supabase-data";
+import {
+  selectAllPages,
+  type ChunkQueryResult,
+} from "@/lib/supabase/select-in-chunks";
 
 const ITEM_COLUMNS =
   "id, product_code, description, quantity, line_id, pcp_deadline, production_start, production_end, status, notes, supply_planned_date, supply_status, order_id";
@@ -96,12 +100,22 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const { data, error } = await gate.admin
-    .from("order_items")
-    .select(
-      `${ITEM_COLUMNS}, orders!inner(id, order_number, client_name, status, company_id)`
-    )
-    .eq("orders.company_id", companyId);
+  /**
+   * Só itens não finalizados, de 1000 em 1000 até acabar.
+   * Antes vinha tudo (inclusive finalizados) e o Supabase cortava em 1000 linhas,
+   * deixando itens que faltam produzir fora da tela.
+   */
+  const { data, error } = await selectAllPages<ItemRow>((from, to) =>
+    gate.admin
+      .from("order_items")
+      .select(
+        `${ITEM_COLUMNS}, orders!inner(id, order_number, client_name, status, company_id)`
+      )
+      .eq("orders.company_id", companyId)
+      .or("status.is.null,status.neq.completed")
+      .order("id", { ascending: true })
+      .range(from, to) as unknown as PromiseLike<ChunkQueryResult<ItemRow>>
+  );
 
   if (error) {
     if (schemaMissing(error.message)) {
@@ -145,7 +159,7 @@ export async function GET(request: NextRequest) {
       description: row.description,
       quantity: row.quantity,
       line_id: row.line_id,
-      line_name: line?.name ?? "",
+      line_name: line?.name ?? "Sem linha",
       pcp_deadline: toDateOnly(row.pcp_deadline),
       production_start: toDateOnly(row.production_start),
       production_end: toDateOnly(row.production_end),
